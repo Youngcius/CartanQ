@@ -1,8 +1,10 @@
-# ashn
+# CartanQ
 
-Time-optimal pulse control for arbitrary two-qubit gates under an arbitrary coupling Hamiltonian.
+A Cartan-based toolkit for quantum compilation and pulse control: SU(4) circuit synthesis,
+canonical-gate qubit routing, and AshN pulse implementation.
 
-`ashn` implements the gate scheme of **Algorithm 1** in
+So far it contains the pulse part: time-optimal pulse control for arbitrary two-qubit gates under
+an arbitrary coupling Hamiltonian. `cartanq` implements the gate scheme of **Algorithm 1** in
 
 > Z. Yang, D. Ding, Q. Ye, C. Huang, J. Chen, Y. Xie,
 > *Reconfigurable Quantum Instruction Set Computers for High Performance Attainable on Hardware*,
@@ -37,26 +39,26 @@ figures with [`weylchamber`](https://github.com/qucontrol/weylchamber), which re
 
 ```python
 import numpy as np
-import ashn
+import cartanq
 
-scheme = ashn.AshN(ashn.xy_coupling(g=1.0))     # H = g/2 (XX + YY)
-pulse = scheme.synthesize(ashn.gates.CNOT)
+scheme = cartanq.AshN(cartanq.xy_coupling(g=1.0))     # H = g/2 (XX + YY)
+pulse = scheme.synthesize(cartanq.gates.CNOT)
 
 pulse.tau                    # 1.5708 = π/(2g), √2 faster than the CZ-based CNOT
 pulse.subscheme              # Subscheme.ND
 pulse.omega1, pulse.omega2, pulse.delta          # 0.9682, 0.9682, 0.0
 pulse.h1, pulse.h2           # drive Hamiltonians on qubit 1 and qubit 2
 pulse.a1, pulse.a2, pulse.b1, pulse.b2           # single-qubit corrections
-np.allclose(pulse.unitary(), ashn.gates.CNOT)    # True
+np.allclose(pulse.unitary(), cartanq.gates.CNOT)    # True
 ```
 
 Any Hermitian 4×4 matrix works as a coupling, including single-qubit terms, which the drives
 cancel:
 
 ```python
-H = ashn.random_hermitian(4, 1)     # second argument: seed or numpy Generator
-U = ashn.random_unitary(4, 2)
-pulse = ashn.synthesize(U, H)
+H = cartanq.random_hermitian(4, 1)     # second argument: seed or numpy Generator
+U = cartanq.random_unitary(4, 2)
+pulse = cartanq.synthesize(U, H)
 pulse.infidelity()                  # < 1e-14
 ```
 
@@ -64,12 +66,12 @@ pulse.infidelity()                  # < 1e-14
 
 | Module | Contents |
 |---|---|
-| `ashn.core` | `AshN` (the scheme for one device coupling), `AshNPulse` (the result), `synthesize` |
-| `ashn.solver` | `solve_pulse`, `gate_duration`, `select_subscheme`: lines 3–32 of Algorithm 1 in the canonical frame |
-| `ashn.weyl` | KAK decomposition `canonical_decompose`, `weyl_coordinates`, `mirror_coordinates` |
-| `ashn.hamiltonian` | `normal_form` of a coupling Hamiltonian, `xy_coupling`, `xx_coupling` |
-| `ashn.gates` | Common gates and their Weyl coordinates |
-| `ashn.linalg` | Pauli matrices, `canonical_gate`, random matrices, fidelity helpers |
+| `cartanq.core` | `AshN` (the scheme for one device coupling), `AshNPulse` (the result), `synthesize` |
+| `cartanq.solver` | `solve_pulse`, `gate_duration`, `select_subscheme`: lines 3–32 of Algorithm 1 in the canonical frame |
+| `cartanq.weyl` | KAK decomposition `canonical_decompose`, `weyl_coordinates`, `mirror_coordinates` |
+| `cartanq.hamiltonian` | `normal_form` of a coupling Hamiltonian, `xy_coupling`, `xx_coupling` |
+| `cartanq.gates` | Common gates and their Weyl coordinates |
+| `cartanq.linalg` | Pauli matrices, `canonical_gate`, random matrices, fidelity helpers |
 
 Useful calls beyond `synthesize`:
 

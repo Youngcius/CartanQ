@@ -158,12 +158,12 @@ class AshN:
 
     Examples
     --------
-    >>> import numpy as np, ashn
-    >>> scheme = ashn.AshN(ashn.xy_coupling(g=1.0))
-    >>> pulse = scheme.synthesize(ashn.gates.CNOT)
+    >>> import numpy as np, cartanq
+    >>> scheme = cartanq.AshN(cartanq.xy_coupling(g=1.0))
+    >>> pulse = scheme.synthesize(cartanq.gates.CNOT)
     >>> pulse.subscheme.value, round(pulse.tau / np.pi, 6)
     ('ND', 0.5)
-    >>> bool(np.allclose(pulse.unitary(), ashn.gates.CNOT))
+    >>> bool(np.allclose(pulse.unitary(), cartanq.gates.CNOT))
     True
     """
 
@@ -253,7 +253,7 @@ class AshN:
         mirror_threshold:
             Threshold used by ``mirror="auto"``.
         polish, max_drive_angle:
-            Passed to :func:`ashn.solve_pulse`.
+            Passed to :func:`cartanq.solve_pulse`.
 
         Raises
         ------

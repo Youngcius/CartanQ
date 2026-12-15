@@ -1,6 +1,7 @@
-"""AshN: time-optimal pulse control for arbitrary two-qubit gates.
+"""CartanQ: a Cartan-based toolkit for quantum compilation and pulse control.
 
-An implementation of the gate scheme of Algorithm 1 in
+So far it provides the AshN scheme, time-optimal pulse control for arbitrary
+two-qubit gates: an implementation of the gate scheme of Algorithm 1 in
 
     Z. Yang, D. Ding, Q. Ye, C. Huang, J. Chen and Y. Xie,
     "Reconfigurable Quantum Instruction Set Computers for High Performance
@@ -13,10 +14,10 @@ up to single-qubit gates.
 
 Quick start::
 
-    import ashn
+    import cartanq
 
-    scheme = ashn.AshN(ashn.xy_coupling(g=1.0))
-    pulse = scheme.synthesize(ashn.gates.CNOT)
+    scheme = cartanq.AshN(cartanq.xy_coupling(g=1.0))
+    pulse = scheme.synthesize(cartanq.gates.CNOT)
     pulse.tau, pulse.omega1, pulse.omega2, pulse.delta, pulse.subscheme
     pulse.unitary()        # equals CNOT
 """

@@ -2,8 +2,8 @@ import numpy as np
 import pytest
 from scipy.linalg import expm
 
-import ashn
-from ashn.linalg import (
+import cartanq
+from cartanq.linalg import (
     PAULIS,
     SWAP,
     XX,
@@ -20,53 +20,53 @@ def test_canonical_gate_is_the_exponential_of_its_generator(rng):
     for _ in range(20):
         x, y, z = rng.uniform(-3, 3, size=3)
         expected = expm(-1j * (x * XX + y * YY + z * ZZ))
-        assert np.allclose(ashn.canonical_gate(x, y, z), expected, atol=1e-13)
+        assert np.allclose(cartanq.canonical_gate(x, y, z), expected, atol=1e-13)
 
 
 def test_canonical_gate_special_values():
-    assert np.allclose(ashn.canonical_gate(0, 0, 0), np.eye(4))
+    assert np.allclose(cartanq.canonical_gate(0, 0, 0), np.eye(4))
     # SWAP = exp(i π/4) Can(π/4, π/4, π/4)
     quarter = np.pi / 4
-    assert np.allclose(np.exp(1j * quarter) * ashn.canonical_gate(quarter, quarter, quarter), SWAP)
+    assert np.allclose(np.exp(1j * quarter) * cartanq.canonical_gate(quarter, quarter, quarter), SWAP)
     # A shift by π/2 is a local gate: Can(π/2, 0, 0) = -i XX.
-    assert np.allclose(ashn.canonical_gate(np.pi / 2, 0, 0), -1j * XX)
+    assert np.allclose(cartanq.canonical_gate(np.pi / 2, 0, 0), -1j * XX)
 
 
 def test_evolution_operator_matches_expm(rng):
     for _ in range(10):
-        h = ashn.random_hermitian(4, rng)
+        h = cartanq.random_hermitian(4, rng)
         t = rng.uniform(0, 3)
-        u = ashn.evolution_operator(h, t)
+        u = cartanq.evolution_operator(h, t)
         assert np.allclose(u, expm(-1j * t * h), atol=1e-12)
         assert np.allclose(u.conj().T @ u, np.eye(4), atol=1e-13)
 
 
 def test_random_matrices_have_the_advertised_structure(rng):
-    u = ashn.random_unitary(4, rng)
+    u = cartanq.random_unitary(4, rng)
     assert np.allclose(u.conj().T @ u, np.eye(4), atol=1e-13)
-    su = ashn.random_special_unitary(4, rng)
+    su = cartanq.random_special_unitary(4, rng)
     assert np.isclose(determinant(su), 1.0)
-    h = ashn.random_hermitian(4, rng)
+    h = cartanq.random_hermitian(4, rng)
     assert np.allclose(h, h.conj().T)
     # Seeding with an integer is reproducible.
-    assert np.allclose(ashn.random_unitary(4, 7), ashn.random_unitary(4, 7))
+    assert np.allclose(cartanq.random_unitary(4, 7), cartanq.random_unitary(4, 7))
 
 
 def test_infidelity_and_phase_insensitive_comparison(rng):
-    u = ashn.random_unitary(4, rng)
-    v = ashn.random_unitary(4, rng)
-    assert ashn.infidelity(u, u) == pytest.approx(0.0, abs=1e-14)
-    assert all(ashn.infidelity(w, w) >= 0.0 for w in (ashn.random_unitary(4, rng) for _ in range(50)))
-    assert ashn.infidelity(u, np.exp(0.7j) * u) == pytest.approx(0.0, abs=1e-14)
-    assert ashn.infidelity(u, v) > 1e-3
-    assert ashn.equal_up_to_global_phase(u, np.exp(-2.1j) * u)
-    assert not ashn.equal_up_to_global_phase(u, v)
+    u = cartanq.random_unitary(4, rng)
+    v = cartanq.random_unitary(4, rng)
+    assert cartanq.infidelity(u, u) == pytest.approx(0.0, abs=1e-14)
+    assert all(cartanq.infidelity(w, w) >= 0.0 for w in (cartanq.random_unitary(4, rng) for _ in range(50)))
+    assert cartanq.infidelity(u, np.exp(0.7j) * u) == pytest.approx(0.0, abs=1e-14)
+    assert cartanq.infidelity(u, v) > 1e-3
+    assert cartanq.equal_up_to_global_phase(u, np.exp(-2.1j) * u)
+    assert not cartanq.equal_up_to_global_phase(u, v)
 
 
 def test_kron_factor_round_trip(rng):
     for _ in range(20):
-        a = ashn.random_unitary(2, rng)
-        b = ashn.random_unitary(2, rng)
+        a = cartanq.random_unitary(2, rng)
+        b = cartanq.random_unitary(2, rng)
         fa, fb, phase = kron_factor(np.kron(a, b))
         assert np.isclose(determinant(fa), 1.0) and np.isclose(determinant(fb), 1.0)
         assert np.isclose(abs(phase), 1.0)
@@ -75,12 +75,12 @@ def test_kron_factor_round_trip(rng):
 
 def test_kron_factor_rejects_entangling_gates():
     with pytest.raises(ValueError):
-        kron_factor(ashn.gates.CNOT)
+        kron_factor(cartanq.gates.CNOT)
 
 
 def test_su2_from_so3_reproduces_the_adjoint_action(rng):
     for _ in range(50):
-        u = ashn.random_special_unitary(2, rng)
+        u = cartanq.random_special_unitary(2, rng)
         rotation = np.array(
             [
                 [0.5 * np.trace(PAULIS[j] @ u @ PAULIS[k] @ u.conj().T).real for k in range(3)]
@@ -112,7 +112,7 @@ def test_determinant_is_silent_for_complex_matrices_with_zeros():
     # numpy.linalg.det for such matrices; the package must not pass it on.
     import warnings
 
-    from ashn import gates
+    from cartanq import gates
 
     with warnings.catch_warnings():
         warnings.simplefilter("error")

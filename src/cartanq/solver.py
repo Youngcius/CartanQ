@@ -75,7 +75,7 @@ class SingularTargetError(RuntimeError):
 
     The error is raised when no root with drive angle
     ``(|Omega| + |delta|) * tau <= max_drive_angle`` exists. Ways out are gate
-    mirroring (``mirror=True`` or ``"auto"`` in :meth:`ashn.AshN.synthesize`),
+    mirroring (``mirror=True`` or ``"auto"`` in :meth:`cartanq.AshN.synthesize`),
     which moves the target elsewhere, or a larger ``max_drive_angle`` if the
     target is merely close to an exceptional one.
     """
@@ -182,7 +182,7 @@ def _check_coefficients(coefficients) -> tuple[float, float, float]:
     if not (a + tol >= b and b + tol >= abs(c)):
         raise ValueError(
             "coupling coefficients must satisfy a >= b >= |c|; "
-            "use ashn.normal_form to canonicalise a Hamiltonian first"
+            "use cartanq.normal_form to canonicalise a Hamiltonian first"
         )
     return a, b, c
 
