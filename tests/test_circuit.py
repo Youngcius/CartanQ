@@ -1,11 +1,15 @@
 import cirq
 import numpy as np
+import pytest
 from qiskit import QuantumCircuit, QuantumRegister
+from qiskit.circuit import Parameter
 from qiskit.circuit.library import UnitaryGate
+from qiskit.quantum_info import Operator
 
 import gates_ref
+from cartanq.basics import BGate, CanonicalGate, SQiSWGate
 from cartanq.synthesis import two_qubit_unitary_to_sqisw_circuit
-from cartanq.utils import qc2mat
+from cartanq.utils import qc2mat, qiskit_to_tket, tket_to_qiskit
 from cartanq.utils.linalg import X, Y, Z
 
 
@@ -34,3 +38,51 @@ def test_order_of_gates():
     for matrix in (u, v):
         qc.append(UnitaryGate(matrix), [1, 0])  # Qiskit: the first factor is the last qubit
     assert np.allclose(qc2mat(qc), v @ u)
+
+
+def test_conversion_to_tket_and_back():
+    pytket = pytest.importorskip("pytket")
+    a, b = QuantumRegister(1, "a"), QuantumRegister(3, "b")
+    qc = QuantumCircuit(b, a, global_phase=0.7)
+    qc.h(0)
+    qc.cx(a[0], b[1])
+    qc.append(CanonicalGate(0.4, 0.3, -0.2), [b[2], a[0]])
+    qc.u(0.3, 0.4, 0.5, 2)
+    qc.append(SQiSWGate(), [1, 2])
+    qc.append(BGate(), [3, 0])
+    qc.ccx(0, 1, 3)
+    qc.append(UnitaryGate(cirq.testing.random_unitary(4)), [2, 0])  # passed as a matrix
+    qc.rccx(3, 1, 0)  # expanded by its definition
+    circuit = qiskit_to_tket(qc)
+    assert np.allclose(circuit.get_unitary(), qc2mat(qc), atol=1e-10)
+    assert circuit.n_gates_of_type(pytket.OpType.TK2) == 1
+    back = tket_to_qiskit(circuit)
+    assert np.allclose(qc2mat(back), qc2mat(qc), atol=1e-10)
+    assert back.count_ops()["can"] == 1
+
+
+@pytest.mark.parametrize("names, control, target", [(("a", "b"), 0, 3), (("z", "c"), 2, 1)])
+def test_tket_circuit_with_several_registers(names, control, target):
+    pytket = pytest.importorskip("pytket")
+    circuit = pytket.Circuit()
+    first, second = (circuit.add_q_register(name, 2) for name in names)
+    bits = [circuit.add_c_register(name, 2) for name in ("m", "n")]
+    circuit.H(first[0]).CX(first[0], second[1])
+    qc = tket_to_qiskit(circuit)
+    # TKET sorts the registers by name, whatever the order in which they were added.
+    (cx,) = [i for i in qc.data if i.operation.name == "cx"]
+    assert [qc.find_bit(q).index for q in cx.qubits] == [control, target]
+    assert np.allclose(Operator(qc.reverse_bits()).data, circuit.get_unitary(), atol=1e-10)
+
+    circuit.Measure(first[0], bits[1][1])
+    (measure,) = [i for i in tket_to_qiskit(circuit).data if i.operation.name == "measure"]
+    assert qc.find_bit(measure.qubits[0]).index == control
+    assert qc.find_bit(measure.clbits[0]).index == 3
+
+
+def test_conversion_to_tket_rejects_unbound_parameters():
+    pytest.importorskip("pytket")
+    qc = QuantumCircuit(2)
+    qc.rzz(Parameter("t"), 0, 1)
+    with pytest.raises(ValueError, match="unbound parameters"):
+        qiskit_to_tket(qc)

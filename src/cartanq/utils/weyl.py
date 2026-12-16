@@ -275,6 +275,14 @@ def weyl_coordinates(unitary: np.ndarray, *, atol: float = 1e-12) -> np.ndarray:
     return canonicalize_coordinates(-(theta @ _MAGIC_SIGNS.T) / 4, atol=atol)
 
 
+def _as_coordinates(target) -> np.ndarray:
+    """Weyl coordinates of unitaries ``(..., 4, 4)``; coordinates ``(..., 3)`` are passed through."""
+    target = np.asarray(target)
+    if target.shape[-1:] == (3,):
+        return np.asarray(target, dtype=float)
+    return weyl_coordinates(target)
+
+
 def in_weyl_chamber(coordinates, *, atol: float = 1e-9) -> bool:
     """Whether ``π/4 >= x >= y >= |z|`` holds within ``atol``."""
     x, y, z = (float(c) for c in coordinates)

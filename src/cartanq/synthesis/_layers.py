@@ -28,7 +28,7 @@ _LOCAL_PAULIS = np.array([np.kron(p, I2) for p in PAULIS] + [np.kron(I2, p) for 
 
 def gate_matrix(gate: Gate, qubits: tuple[int, int] = (0, 1)) -> np.ndarray:
     """Matrix of a placed gate, with qubit 0 as the first tensor factor."""
-    matrix = gate.to_matrix()  # Qiskit: the first tensor factor is qubits[1]
+    matrix = Operator(gate).data  # Qiskit: the first tensor factor is qubits[1]
     return matrix if qubits == (1, 0) else SWAP @ matrix @ SWAP
 
 

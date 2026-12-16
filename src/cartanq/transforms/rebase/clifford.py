@@ -9,9 +9,10 @@ from qiskit.circuit.library import CXGate, RZGate, SdgGate, SGate, ZGate, iSwapG
 from qiskit.converters import circuit_to_dag
 from qiskit.dagcircuit import DAGCircuit
 from qiskit.quantum_info import Operator
-from qiskit.transpiler import PassManager, TransformationPass, passes
+from qiskit.transpiler import TransformationPass, passes
 
 from ...basics.gates import CanonicalGate
+from .isa import _run_passes
 
 __all__ = ["CliffordSynthesis", "synthesize_clifford_circuit"]
 
@@ -116,4 +117,4 @@ def synthesize_clifford_circuit(qc: QuantumCircuit, isa: str = "cx") -> QuantumC
         ``"cx"`` for CX only, or ``"stab"`` to use both CX and iSWAP. The single-qubit gates are
         ``sx``, ``s``, ``sdg`` and ``z``.
     """
-    return PassManager([CliffordSynthesis(isa)]).run(qc)
+    return _run_passes(qc, CliffordSynthesis(isa))

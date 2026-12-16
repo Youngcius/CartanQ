@@ -13,7 +13,7 @@ def run(code):
 
 
 def test_import_does_not_load_qiskit():
-    run("import sys, cartanq; assert 'qiskit' not in sys.modules")
+    run("import sys, cartanq; assert not {'qiskit', 'pytket'} & set(sys.modules)")
 
 
 @pytest.mark.parametrize(

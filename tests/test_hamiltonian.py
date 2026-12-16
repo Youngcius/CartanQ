@@ -39,6 +39,9 @@ def test_normal_form_separates_local_and_two_body_parts():
     [
         (cartanq.xy_coupling(2.0), (1.0, 1.0, 0.0)),
         (cartanq.xx_coupling(1.5), (1.5, 0.0, 0.0)),
+        (cartanq.xxz_coupling(2.0, 0.3), (1.0, 1.0, 0.3)),
+        # Once |h| > g/2 the ZZ term leads; the sign of the product of coefficients stays.
+        (cartanq.xxz_coupling(2.0, -1.5), (1.5, 1.0, -1.0)),
         (0.7 * ZZ, (0.7, 0.0, 0.0)),
         (-0.7 * ZZ, (0.7, 0.0, 0.0)),
         (XX + YY + ZZ, (1.0, 1.0, 1.0)),

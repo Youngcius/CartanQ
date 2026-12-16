@@ -32,11 +32,14 @@ not consulted.
 pip install -e .                  # numpy, scipy and qiskit
 pip install -e ".[tket,gulps]"    # + TKET and GULPS, for the functions that use them
 pip install -e ".[test]"          # + pytest, cirq-core, TKET and GULPS
-pip install -e ".[notebook]"      # + cirq-core, matplotlib, weylchamber, pylatexenc and Jupyter execution for the examples
+pip install -e ".[notebook]"      # + cirq-core, matplotlib, QuTiP, pylatexenc and Jupyter execution for the examples
+pip install --no-deps "weylchamber>=0.6"   # for the AshN notebook, see below
 ```
 
-Python ≥ 3.10. The package itself runs on NumPy 1.24+ and 2.x; the AshN notebook draws its Weyl-chamber
-figures with [`weylchamber`](https://github.com/qucontrol/weylchamber), which requires NumPy < 2.
+Python ≥ 3.10. The package itself runs on NumPy 1.24+ and 2.x and on Qiskit 2.0 or later; GULPS 0.4, for custom
+gate sets, requires Qiskit 2.6 and NumPy 2. The AshN notebook draws its Weyl-chamber figures with
+[`weylchamber`](https://github.com/qucontrol/weylchamber), which declares NumPy < 2 but runs on NumPy 2; install it
+with `--no-deps` as above.
 Haar-random gates in the tests and the notebooks come from `cirq.testing.random_unitary`; the
 package itself does not import Cirq. Qiskit is needed by `cartanq.basics`,
 `cartanq.synthesis` and `cartanq.transforms`. `import cartanq` alone does not load it; these subpackages are
@@ -82,12 +85,13 @@ pulse.infidelity()                  # < 1e-14
 | `cartanq.pulse.ashn` | `AshN` (the scheme for one device coupling), `AshNPulse` (the result), `implement` |
 | `cartanq.pulse.solver` | `solve_pulse`, `gate_duration`, `select_subscheme`: lines 3–32 of Algorithm 1 in the canonical frame |
 | `cartanq.utils.weyl` | KAK decomposition `canonical_decompose`, `weyl_coordinates`, `mirror_coordinates` |
-| `cartanq.utils.hamiltonian` | `normal_form` of a coupling Hamiltonian, `xy_coupling`, `xx_coupling` |
+| `cartanq.utils.hamiltonian` | `normal_form` of a coupling Hamiltonian, `xy_coupling`, `xx_coupling`, `xxz_coupling` |
 | `cartanq.utils.linalg` | Pauli matrices, `canonical_unitary`, random Hermitian matrices, fidelity helpers |
-| `cartanq.utils.circuit` | `qc2mat`: the matrix of a Qiskit circuit in the qubit order of this package |
+| `cartanq.utils.circuit` | `qc2mat`: the matrix of a Qiskit circuit in the qubit order of this package; `qiskit_to_tket`, `tket_to_qiskit` |
 | `cartanq.basics.gates` | Qiskit gates `CanonicalGate`, `SQiSWGate`, `BGate`. `CanonicalGate(tx, ty, tz)` takes Weyl coordinates in units of π/2; `CanonicalGate.from_weyl(x, y, z)` takes them in radians, like the rest of the package |
-| `cartanq.synthesis` | `two_qubit_unitary_to_{sqisw,b,canonical,zzphase,custom}_circuit`: a 4×4 unitary as a Qiskit circuit over one family of two-qubit gates |
-| `cartanq.transforms.rebase` | `rebase_to_{canonical,sqisw,b,zzphase,custom,tk2}` for whole circuits, `normalize_canonical`, `synthesize_clifford_circuit`, `logical_optimize`, conversions between Qiskit and TKET |
+| `cartanq.synthesis` | `two_qubit_unitary_to_{sqisw,b,canonical,zzphase,custom}_circuit`: a 4×4 unitary as a Qiskit circuit over one family of two-qubit gates; `SynthesisCost`: what that costs, without the synthesis |
+| `cartanq.transforms.rebase` | `rebase_to_{canonical,sqisw,b,zzphase,custom,tk2}` for whole circuits, `normalize_canonical`, `synthesize_clifford_circuit`, `logical_optimize` |
+| `cartanq.transforms.mapping` | `map_to_target`: maps a circuit onto a Qiskit `Target`; the passes `CanopusMapping` and `CanopusSwap` (arXiv:2511.04608), the counterparts of Qiskit's `SabreLayout` and `SabreSwap`; `absorb_swaps`: merges the SWAPs of any routed circuit into its gates |
 
 Useful calls beyond `implement`:
 
@@ -115,6 +119,20 @@ circuit.cx(1, 2)
 rebase_to_sqisw(circuit).count_ops()     # {'u': 11, 'sqisw': 4}
 rebase_to_canonical(circuit)             # CanonicalGate and u gates
 ```
+
+`SynthesisCost` gives the cost of the cheapest sequence over a gate set, for one unitary or Weyl coordinate
+or an array of them:
+
+```python
+from qiskit.circuit.library import CXGate, iSwapGate
+from cartanq.synthesis import SynthesisCost
+
+cost = SynthesisCost([CXGate(), iSwapGate()], [1.0, 1.5])
+cost(U)                                  # 3.0 for a generic U
+cost([[np.pi/4, 0, 0], [np.pi/4, np.pi/4, 0]])    # array([1. , 1.5])
+```
+
+CX, iSWAP, {CX, iSWAP}, √iSWAP and B are evaluated in closed form, other gate sets with GULPS.
 
 The synthesis functions follow the convention below: the first tensor factor of `U` is qubit 0 of the
 circuit, so `cartanq.utils.qc2mat(circuit)` equals `U`, global phase included. The rebase functions
@@ -185,3 +203,49 @@ Weyl chamber into subschemes (drawn as exact polyhedra in the chamber of the `we
 package), drive amplitudes of gate families, the trajectory of a gate through the Weyl chamber
 during the pulse, the root structure of the EA equation, gate mirroring, and the exceptional
 targets described above.
+
+## Qubit mapping
+
+```python
+from qiskit.synthesis import synth_qft_full
+from qiskit.transpiler import CouplingMap, Target
+from cartanq.transforms.mapping import absorb_swaps, map_to_target
+
+circuit = synth_qft_full(6, do_swaps=False)
+target = Target.from_configuration(["u", "cx"], coupling_map=CouplingMap.from_line(6))
+mapped = map_to_target(circuit, target, seed=1)          # canonical gates and the inserted SWAPs
+merged = absorb_swaps(mapped)                            # or map_to_target(..., absorb=True)
+merged.count_ops()["can"]                                # 15, as many as the QFT has itself
+```
+
+Canopus chooses SWAPs by what they cost once they are merged with other gates. The cost follows from the
+two-qubit gates and durations that the target has on every edge; `cost=cartanq.AshN(H).duration` replaces it by
+pulse durations. `mapped.layout` holds the layouts in Qiskit's convention. `method="sabre"` uses Qiskit's
+`SabreLayout`, which minimizes the number of SWAPs.
+
+Neither method is the better one for all circuits. On QFT circuits with CX gates Canopus is clearly ahead if SWAPs
+merge only with gates directly next to them, and about even with SABRE if they are also merged across commuting
+gates, as `absorb_swaps` does; `examples/route_qft.py` shows both.
+
+## Example scripts
+
+Each `examples/rebase_*.py` rebases one circuit to canonical, TK2, √iSWAP, B and ZZPhase gates,
+prints the circuits, and tabulates the two-qubit gate count and the AshN pulse duration (total and
+critical path) of each. They need pytket and prettytable (`pip install -e ".[examples]"`) and run from any directory:
+
+| Script | Circuit | Coupling |
+|---|---|---|
+| [`rebase_circuit.py`](examples/rebase_circuit.py) | an OpenQASM 2 file, by default the 17-qubit [`qec9xz_n17.qasm`](examples/circuits/qec9xz_n17.qasm) | XY |
+| [`rebase_iswap.py`](examples/rebase_iswap.py) | CX · (H ⊗ H) · CX, locally equivalent to iSWAP | XX |
+| [`rebase_qft.py`](examples/rebase_qft.py) | quantum Fourier transform on 4 qubits | XX |
+| [`rebase_random_unitary.py`](examples/rebase_random_unitary.py) | a Haar-random two-qubit unitary | XX |
+
+`route_*.py` map a circuit onto a chain or a grid with SABRE and with Canopus and compare the cost of the
+results; `qft_scaling.py` counts the gates of mapped QFT circuits. They need prettytable, and GULPS for the
+gate sets `zzphase` and `het`:
+
+| Script | Circuit | Device |
+|---|---|---|
+| [`route_demo.py`](examples/route_demo.py) | a 6-qubit circuit of CX gates | chain with √iSWAP gates |
+| [`route_qft.py`](examples/route_qft.py) | quantum Fourier transform on any number of qubits | `--topology`, `--isa` and `--coupling` |
+| [`qft_scaling.py`](examples/qft_scaling.py) | quantum Fourier transforms on 4 to 15 qubits | chain with CX gates |

@@ -35,6 +35,7 @@ from .utils.hamiltonian import (
     canonical_hamiltonian,
     normal_form,
     xx_coupling,
+    xxz_coupling,
     xy_coupling,
 )
 from .utils.linalg import (
@@ -100,6 +101,7 @@ __all__ = [
     "solve_pulse",
     "weyl_coordinates",
     "xx_coupling",
+    "xxz_coupling",
     "xy_coupling",
 ]
 

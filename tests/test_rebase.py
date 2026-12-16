@@ -1,10 +1,12 @@
 import numpy as np
 import pytest
-from qiskit import QuantumCircuit, QuantumRegister
+from qiskit import QuantumCircuit, QuantumRegister, transpile
 from qiskit.circuit import Parameter
 from qiskit.circuit.library import iSwapGate
 from qiskit.circuit.random import random_circuit, random_clifford_circuit
 from qiskit.quantum_info import Operator
+from qiskit.synthesis import synth_qft_full
+from qiskit.transpiler import CouplingMap
 
 from cartanq.basics import BGate, CanonicalGate, SQiSWGate
 from cartanq.transforms import rebase
@@ -51,6 +53,18 @@ def example():
     qc.ccx(0, 1, 3)
     qc.swap(2, 3)
     return qc
+
+
+def test_keeps_the_layout_of_a_routed_circuit(transform):
+    circuit = synth_qft_full(5, do_swaps=False)
+    routed = transpile(
+        circuit,
+        coupling_map=CouplingMap.from_line(5),
+        basis_gates=["u", "cp", "swap"],
+        seed_transpiler=3,
+    )
+    assert routed.layout.routing_permutation() != list(range(5))
+    assert Operator.from_circuit(transform[0](routed)).equiv(Operator(circuit))
 
 
 def test_keeps_the_unitary(transform):
@@ -157,37 +171,6 @@ def test_clifford_synthesis_rejects_other_gates():
         rebase.synthesize_clifford_circuit(qc)
     with pytest.raises(ValueError, match="unknown instruction set"):
         rebase.synthesize_clifford_circuit(qc, "iswap")
-
-
-def test_conversion_to_tket_and_back():
-    pytket = pytest.importorskip("pytket")
-    qc = example()
-    circuit = rebase.qiskit_to_tket(qc)
-    # TKET orders the tensor factors the other way round.
-    assert np.allclose(circuit.get_unitary(), Operator(qc.reverse_bits()).data, atol=1e-10)
-    assert circuit.n_gates_of_type(pytket.OpType.TK2) == 1
-    back = rebase.tket_to_qiskit(circuit)
-    assert_equal(back, qc)
-    assert back.count_ops()["can"] == 1
-
-
-@pytest.mark.parametrize("names, control, target", [(("a", "b"), 0, 3), (("z", "c"), 2, 1)])
-def test_tket_circuit_with_several_registers(names, control, target):
-    pytket = pytest.importorskip("pytket")
-    circuit = pytket.Circuit()
-    first, second = (circuit.add_q_register(name, 2) for name in names)
-    bits = [circuit.add_c_register(name, 2) for name in ("m", "n")]
-    circuit.H(first[0]).CX(first[0], second[1])
-    qc = rebase.tket_to_qiskit(circuit)
-    # TKET sorts the registers by name, whatever the order in which they were added.
-    (cx,) = [i for i in qc.data if i.operation.name == "cx"]
-    assert [qc.find_bit(q).index for q in cx.qubits] == [control, target]
-    assert np.allclose(Operator(qc.reverse_bits()).data, circuit.get_unitary(), atol=1e-10)
-
-    circuit.Measure(first[0], bits[1][1])
-    (measure,) = [i for i in rebase.tket_to_qiskit(circuit).data if i.operation.name == "measure"]
-    assert qc.find_bit(measure.qubits[0]).index == control
-    assert qc.find_bit(measure.clbits[0]).index == 3
 
 
 def test_tket_circuits_are_accepted_and_not_modified():

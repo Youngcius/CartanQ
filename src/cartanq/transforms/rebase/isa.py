@@ -110,16 +110,26 @@ class CustomSynthesis(_TwoQubitSynthesis):
         return two_qubit_unitary_to_custom_circuit(unitary, self.gate_set, self.costs, self.names)
 
 
+def _run_passes(qc: QuantumCircuit, *tasks) -> QuantumCircuit:
+    """Run passes that leave the qubits in place, and keep the layout of a routed circuit.
+
+    ``PassManager.run`` drops the layout, without which ``Operator.from_circuit`` and the like no
+    longer know which physical qubit holds which qubit of the original circuit.
+    """
+    result = PassManager(list(tasks)).run(qc)
+    result._layout = qc._layout
+    return result
+
+
 def _rebase(qc: QuantumCircuit, synthesis: _TwoQubitSynthesis) -> QuantumCircuit:
-    return PassManager(
-        [
-            passes.Unroll3qOrMore(),
-            passes.Collect2qBlocks(),
-            passes.ConsolidateBlocks(force_consolidate=True),
-            synthesis,
-            passes.Optimize1qGatesDecomposition(basis=["u"]),
-        ]
-    ).run(qc)
+    return _run_passes(
+        qc,
+        passes.Unroll3qOrMore(),
+        passes.Collect2qBlocks(),
+        passes.ConsolidateBlocks(force_consolidate=True),
+        synthesis,
+        passes.Optimize1qGatesDecomposition(basis=["u"]),
+    )
 
 
 def rebase_to_canonical(qc: QuantumCircuit) -> QuantumCircuit:
@@ -161,6 +171,6 @@ def normalize_canonical(qc: QuantumCircuit) -> QuantumCircuit:
     Unlike :func:`rebase_to_canonical` this does not merge gates: every two-qubit gate becomes one
     canonical gate with ``0.5 >= tx >= ty >= |tz|`` (and ``tz >= 0`` if ``tx = 0.5``).
     """
-    return PassManager(
-        [CanonicalSynthesis(), passes.Optimize1qGatesDecomposition(basis=["u"])]
-    ).run(qc)
+    return _run_passes(
+        qc, CanonicalSynthesis(), passes.Optimize1qGatesDecomposition(basis=["u"])
+    )

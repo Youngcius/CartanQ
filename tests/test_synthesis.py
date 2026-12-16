@@ -1,11 +1,12 @@
 import cirq
 import numpy as np
 import pytest
-from qiskit.circuit.library import CXGate, iSwapGate
+from qiskit.circuit.library import CXGate, RZZGate, iSwapGate
 from qiskit.quantum_info import Operator
 
 import cartanq
 import gates_ref
+from cartanq.basics import CanonicalGate
 from cartanq.synthesis import (
     _layers,
     two_qubit_unitary_to_b_circuit,
@@ -158,6 +159,37 @@ def test_custom_gate_set():
         circuit = two_qubit_unitary_to_custom_circuit(unitary, gate_set, costs)
         assert two_qubit_gates(circuit) == 1
         assert error(circuit, unitary) < 1e-12
+
+
+def test_custom_gate_set_keeps_the_gates_it_was_given():
+    pytest.importorskip("gulps")
+    gate_set = [RZZGate(np.pi / 6), CXGate(), CanonicalGate(0.5, 0.3, 0.1)]
+    costs, names = [0.3, 1.0, 1.1], ["zz6", "cnot", "mine"]
+    used = set()
+    for _ in range(20):
+        unitary = cirq.testing.random_unitary(4)
+        plain = two_qubit_unitary_to_custom_circuit(unitary, gate_set, costs)
+        named = two_qubit_unitary_to_custom_circuit(unitary, gate_set, costs, names)
+        assert max(error(plain, unitary), error(named, unitary)) < 1e-12
+        kinds = [i.operation.name for i in plain.data if len(i.qubits) == 2]
+        renamed = dict(zip(["rzz", "cx", "can"], names))
+        assert [i.operation.name for i in named.data if len(i.qubits) == 2] == [
+            renamed[kind] for kind in kinds
+        ]
+        assert set(named.count_ops()) <= {"u", *names}
+        used |= set(kinds)
+    assert len(used) > 1
+
+
+def test_custom_gate_set_ignores_accumulated_round_off():
+    pytest.importorskip("gulps")
+    unitary = dressed((Q, 0, 0))
+    for _ in range(100):
+        local = np.kron(cirq.testing.random_unitary(2), cirq.testing.random_unitary(2))
+        unitary = local.conj().T @ gates_ref.CNOT @ gates_ref.CNOT @ local @ unitary
+    circuit = two_qubit_unitary_to_custom_circuit(unitary, [CXGate()], [1.0])
+    assert two_qubit_gates(circuit) == 1
+    assert error(circuit, unitary) < 1e-12
 
 
 @pytest.mark.parametrize("name", SYNTHESES)

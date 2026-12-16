@@ -25,6 +25,7 @@ __all__ = [
     "normal_form",
     "xx_coupling",
     "xy_coupling",
+    "xxz_coupling",
 ]
 
 _PAULI_BASIS = (I2, *PAULIS)
@@ -43,6 +44,15 @@ def xy_coupling(g: float = 1.0) -> np.ndarray:
 def xx_coupling(g: float = 1.0) -> np.ndarray:
     """``g XX``: trapped ions, or capacitively coupled transmons in the lab frame."""
     return canonical_hamiltonian(g, 0.0, 0.0)
+
+
+def xxz_coupling(g: float = 1.0, h: float = 0.0) -> np.ndarray:
+    """``(g/2)(XX + YY) + h ZZ``: transmons with residual ZZ, Rydberg atoms, dipolar spins.
+
+    ``h = 0`` is :func:`xy_coupling` and ``h = g/2`` the isotropic Heisenberg exchange. Once
+    ``|h| > g/2`` the ZZ term is the largest, so the normal form is ``(|h|, g/2, sign(h) g/2)``.
+    """
+    return canonical_hamiltonian(g / 2, g / 2, h)
 
 
 @dataclass(frozen=True)

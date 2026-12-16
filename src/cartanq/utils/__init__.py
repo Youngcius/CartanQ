@@ -1,5 +1,5 @@
 """Shared building blocks: linear algebra, Weyl-chamber (KAK) tools, Hamiltonian normal forms and
-the matrix of a Qiskit circuit."""
+helpers for circuits."""
 
 from . import circuit, hamiltonian, linalg, weyl
 from .circuit import *  # noqa: F403

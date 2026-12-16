@@ -15,7 +15,7 @@ import numpy as np
 
 from ..utils.hamiltonian import NormalForm, canonical_hamiltonian, normal_form
 from ..utils.linalg import SWAP, evolution_operator, infidelity, local_hamiltonian
-from ..utils.weyl import _decompose_near, canonical_decompose, weyl_coordinates
+from ..utils.weyl import _as_coordinates, _decompose_near, canonical_decompose, weyl_coordinates
 from .solver import (
     DEFAULT_MAX_DRIVE_ANGLE,
     PulseParameters,
@@ -142,10 +142,6 @@ class AshNPulse:
         )
 
 
-def _is_coordinates(target: np.ndarray) -> bool:
-    return target.shape[-1] == 3 and target.shape[-2:] != (4, 4)
-
-
 class AshN:
     """The AshN gate scheme for a fixed device coupling.
 
@@ -187,19 +183,13 @@ class AshN:
         """Coupling strength ``g = a + b + |c|``."""
         return self.normal_form.strength
 
-    def _coordinates(self, target) -> np.ndarray:
-        target = np.asarray(target)
-        if _is_coordinates(target):
-            return np.asarray(target, dtype=float)
-        return weyl_coordinates(target)
-
     def duration(self, target):
         """Time-optimal duration for ``target``.
 
         ``target`` is a unitary of shape ``(..., 4, 4)`` or Weyl coordinates of
         shape ``(..., 3)``; leading axes are broadcast.
         """
-        return gate_duration(self._coordinates(target), self.coefficients)
+        return gate_duration(_as_coordinates(target), self.coefficients)
 
     def subscheme(self, target):
         """Subscheme (ND, EA+ or EA-) used for ``target``.
@@ -207,7 +197,7 @@ class AshN:
         Accepts the same inputs as :meth:`duration`; a batch gives an array of
         the subscheme names.
         """
-        return select_subscheme(self._coordinates(target), self.coefficients)
+        return select_subscheme(_as_coordinates(target), self.coefficients)
 
     def solve(
         self,
@@ -223,7 +213,7 @@ class AshN:
         complete decomposition.
         """
         return solve_pulse(
-            self._coordinates(target),
+            _as_coordinates(target),
             self.coefficients,
             polish=polish,
             max_drive_angle=max_drive_angle,
