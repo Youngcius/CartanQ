@@ -85,7 +85,7 @@ class NormalForm:
 def normal_form(hamiltonian: np.ndarray) -> NormalForm:
     """Compute the normal form of a 4x4 Hermitian matrix.
 
-    The two-body part ``Σ J[j, k] σ_j ⊗ σ_k`` is diagonalised by a singular
+    The two-body part ``Σ J[j, k] σ_j ⊗ σ_k`` is diagonalized by a singular
     value decomposition ``J = R1 diag(a, b, c) R2ᵀ`` restricted to proper
     rotations, each of which is the adjoint action of a single-qubit unitary.
     """

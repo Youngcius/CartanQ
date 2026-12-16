@@ -1,4 +1,4 @@
-"""Common two-qubit gates and their Weyl coordinates.
+"""Reference data of the tests: common two-qubit gates and their Weyl coordinates.
 
 The coordinates follow Fig. 6(a) of arXiv:2511.06746 and use the convention
 ``Can(x, y, z) = exp(-i (x XX + y YY + z ZZ))``.
@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import numpy as np
 
-from .linalg import SWAP, canonical_gate
+from cartanq.utils.linalg import SWAP, canonical_unitary
 
 __all__ = [
     "B",
@@ -91,9 +91,9 @@ QTSW = np.array(
     dtype=complex,
 )
 #: The B gate, from which any two-qubit gate can be built with two uses.
-B = canonical_gate(*WEYL_COORDINATES["B"])
+B = canonical_unitary(*WEYL_COORDINATES["B"])
 #: The ECP gate.
-ECP = canonical_gate(*WEYL_COORDINATES["ECP"])
+ECP = canonical_unitary(*WEYL_COORDINATES["ECP"])
 #: Two-qubit quantum Fourier transform.
 QFT2 = np.array(
     [[1, 1, 1, 1], [1, 1j, -1, -1j], [1, -1, 1, -1], [1, -1j, -1, 1j]], dtype=complex
@@ -107,4 +107,4 @@ def fractional_gate(name: str, s: float) -> np.ndarray:
     and ``fractional_gate("SWAP", 0.5)`` to the square root of SWAP.
     """
     x, y, z = WEYL_COORDINATES[name]
-    return canonical_gate(s * x, s * y, s * z)
+    return canonical_unitary(s * x, s * y, s * z)

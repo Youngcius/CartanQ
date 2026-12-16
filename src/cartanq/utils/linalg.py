@@ -21,15 +21,13 @@ __all__ = [
     "YY",
     "ZZ",
     "SWAP",
-    "canonical_gate",
+    "canonical_unitary",
     "equal_up_to_global_phase",
     "evolution_operator",
     "infidelity",
     "kron_factor",
     "local_hamiltonian",
     "random_hermitian",
-    "random_special_unitary",
-    "random_unitary",
     "su2_from_so3",
 ]
 
@@ -49,7 +47,7 @@ SWAP = np.array(
 )
 
 
-def canonical_gate(x: float, y: float, z: float) -> np.ndarray:
+def canonical_unitary(x: float, y: float, z: float) -> np.ndarray:
     """Return ``Can(x, y, z) = exp(-i (x XX + y YY + z ZZ))``."""
     gate = np.eye(4, dtype=complex)
     for angle, pauli_pair in zip((x, y, z), PAULI_PAIRS):
@@ -142,25 +140,8 @@ def su2_from_so3(rotation: np.ndarray) -> np.ndarray:
     return q[0] * I2 - 1j * (q[1] * X + q[2] * Y + q[3] * Z)
 
 
-def random_unitary(dim: int, rng: np.random.Generator | int | None = None) -> np.ndarray:
-    """Sample a Haar-random ``dim x dim`` unitary."""
-    rng = np.random.default_rng(rng)
-    ginibre = rng.normal(size=(dim, dim)) + 1j * rng.normal(size=(dim, dim))
-    q, r = np.linalg.qr(ginibre)
-    diagonal = np.diag(r)
-    return q * (diagonal / np.abs(diagonal))
-
-
-def random_special_unitary(
-    dim: int, rng: np.random.Generator | int | None = None
-) -> np.ndarray:
-    """Sample a Haar-random element of SU(dim)."""
-    u = random_unitary(dim, rng)
-    return u / determinant(u) ** (1.0 / dim)
-
-
 def random_hermitian(dim: int, rng: np.random.Generator | int | None = None) -> np.ndarray:
-    """Sample a Hermitian matrix with Gaussian entries (GUE, unnormalised)."""
+    """Sample a Hermitian matrix with Gaussian entries (GUE, unnormalized)."""
     rng = np.random.default_rng(rng)
     m = rng.normal(size=(dim, dim)) + 1j * rng.normal(size=(dim, dim))
     return (m + m.conj().T) / 2

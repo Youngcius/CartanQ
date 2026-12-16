@@ -27,9 +27,9 @@ from enum import Enum
 import numpy as np
 from scipy.optimize import brentq, minimize
 
-from .linalg import I2, X, Z, evolution_operator
-from .hamiltonian import canonical_hamiltonian
-from .weyl import canonicalize_coordinates, weyl_coordinates
+from ..utils.hamiltonian import canonical_hamiltonian
+from ..utils.linalg import I2, X, Z, evolution_operator
+from ..utils.weyl import canonicalize_coordinates, weyl_coordinates
 
 __all__ = [
     "DEFAULT_MAX_DRIVE_ANGLE",
@@ -75,7 +75,7 @@ class SingularTargetError(RuntimeError):
 
     The error is raised when no root with drive angle
     ``(|Omega| + |delta|) * tau <= max_drive_angle`` exists. Ways out are gate
-    mirroring (``mirror=True`` or ``"auto"`` in :meth:`cartanq.AshN.synthesize`),
+    mirroring (``mirror=True`` or ``"auto"`` in :meth:`cartanq.AshN.implement`),
     which moves the target elsewhere, or a larger ``max_drive_angle`` if the
     target is merely close to an exceptional one.
     """
@@ -165,7 +165,7 @@ class PulseParameters:
         return evolution_operator(self.hamiltonian(), self.tau)
 
     def coordinate_error(self) -> float:
-        """Largest deviation of the realised Weyl coordinate from the target."""
+        """Largest deviation of the realized Weyl coordinate from the target."""
         return _weyl_distance(self.unitary(), self.coordinates)
 
 
@@ -182,7 +182,7 @@ def _check_coefficients(coefficients) -> tuple[float, float, float]:
     if not (a + tol >= b and b + tol >= abs(c)):
         raise ValueError(
             "coupling coefficients must satisfy a >= b >= |c|; "
-            "use cartanq.normal_form to canonicalise a Hamiltonian first"
+            "use cartanq.normal_form to canonicalize a Hamiltonian first"
         )
     return a, b, c
 
@@ -208,7 +208,7 @@ def gate_duration(coordinates, coefficients) -> np.ndarray | float:
 
 
 def select_subscheme(coordinates, coefficients):
-    """Subscheme that realises gates with the given Weyl coordinates.
+    """Subscheme that realizes gates with the given Weyl coordinates.
 
     ``coordinates`` has shape ``(..., 3)`` and must lie in the Weyl chamber.
     A single coordinate gives a :class:`Subscheme`; a batch gives an array of
@@ -348,7 +348,7 @@ def _beta_grid(lo: float, hi: float, t: float) -> np.ndarray:
 
 
 def _newton(points: np.ndarray, eta: float, t: float, target: complex, iterations: int = 100):
-    """Vectorised damped Newton iteration on the EA equation from many seeds.
+    """Vectorized damped Newton iteration on the EA equation from many seeds.
 
     ``target`` is the right-hand side minus one. Returns the best iterate of
     every seed and its residual. A seed is dropped from the active set once it
@@ -428,13 +428,13 @@ def _ea_candidates(target: complex, eta: float, t: float, lo: float, hi: float):
     ]
     # Seeds 2: local minima of |f|, which also catch tangential (double) roots.
     padded = np.pad(mag, 1, constant_values=np.inf)
-    neighbours = [
+    neighbors = [
         padded[1 + di : padded.shape[0] - 1 + di, 1 + dj : padded.shape[1] - 1 + dj]
         for di in (-1, 0, 1)
         for dj in (-1, 0, 1)
         if (di, dj) != (0, 0)
     ]
-    minima = (mag <= np.minimum.reduce(neighbours)) & (mag < 0.5)
+    minima = (mag <= np.minimum.reduce(neighbors)) & (mag < 0.5)
     mi, mj = np.nonzero(minima)
     seeds.append(np.column_stack([alphas[mi], betas[mj]]))
     seeds = np.concatenate(seeds)
@@ -518,7 +518,7 @@ def _weyl_distance(unitary: np.ndarray, coordinates) -> float:
 
 
 def _polish(coordinates, coefficients, tau, drive, detuning, opposite: bool):
-    """Refine an EA solution by minimising the realised coordinate error.
+    """Refine an EA solution by minimizing the realized coordinate error.
 
     Matching the trace (``ea_lhs = ea_rhs``) is ill-conditioned when the target
     spectrum is degenerate, e.g. for powers of SWAP: the trace is then
@@ -578,7 +578,7 @@ def solve_pulse(
     coefficients:
         Canonical coupling coefficients ``(a, b, c)`` with ``a >= b >= |c|``.
     polish:
-        Refine EA solutions whose realised coordinate error exceeds 1e-12
+        Refine EA solutions whose realized coordinate error exceeds 1e-12
         (this only happens for targets with a degenerate spectrum).
     max_drive_angle:
         Upper bound on ``(|Omega| + |delta|) * tau`` for EA pulses.

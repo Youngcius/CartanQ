@@ -37,3 +37,13 @@ def weyl_lattice(n: int) -> list[tuple[float, float, float]]:
 @pytest.fixture
 def rng() -> np.random.Generator:
     return np.random.default_rng(20251106)
+
+
+@pytest.fixture(autouse=True)
+def _seed_numpy_global_state() -> None:
+    """Make ``cirq.testing.random_unitary`` and ``random_special_unitary`` reproducible.
+
+    Called without ``random_state`` they draw from NumPy's global legacy generator, which is
+    reseeded here before every test, so that no test depends on the order of the others.
+    """
+    np.random.seed(20251106)

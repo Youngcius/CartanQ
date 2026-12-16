@@ -20,7 +20,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from .linalg import PAULI_PAIRS, PAULIS, canonical_gate, determinant, kron_factor
+from .linalg import PAULI_PAIRS, PAULIS, canonical_unitary, determinant, kron_factor
 
 __all__ = [
     "KAKDecomposition",
@@ -35,7 +35,7 @@ _HALF_PI = np.pi / 2
 _QUARTER_PI = np.pi / 4
 
 # Magic (Bell) basis: conjugation by it maps SU(2)⊗SU(2) onto SO(4) and
-# diagonalises XX, YY and ZZ simultaneously.
+# diagonalizes XX, YY and ZZ simultaneously.
 _MAGIC = np.array(
     [[1, 0, 0, 1j], [0, 1j, 1, 0], [0, 1j, -1, 0], [1, 0, 0, -1j]], dtype=complex
 ) / np.sqrt(2)
@@ -44,7 +44,7 @@ _MAGIC_DAG = _MAGIC.conj().T
 _MAGIC_SIGNS = np.array(
     [np.real(np.diag(_MAGIC_DAG @ pair @ _MAGIC)) for pair in PAULI_PAIRS]
 )
-# Fixed mixing angles used to diagonalise symmetric unitaries deterministically.
+# Fixed mixing angles used to diagonalize symmetric unitaries deterministically.
 _MIXING_ANGLES = np.random.default_rng(251106746).uniform(0, np.pi, size=24)
 
 
@@ -67,7 +67,7 @@ class KAKDecomposition:
         return (
             self.global_phase
             * np.kron(self.a1, self.a2)
-            @ canonical_gate(*self.coordinates)
+            @ canonical_unitary(*self.coordinates)
             @ np.kron(self.b1, self.b2)
         )
 
@@ -132,7 +132,7 @@ class _Frame:
             m / np.sqrt(determinant(m)) for m in (self.l1, self.l2, self.r1, self.r2)
         )
         x, y, z = self.v
-        product = np.kron(l1, l2) @ canonical_gate(x, y, z) @ np.kron(r1, r2)
+        product = np.kron(l1, l2) @ canonical_unitary(x, y, z) @ np.kron(r1, r2)
         phase = np.vdot(product, unitary)
         return KAKDecomposition(complex(phase / abs(phase)), l1, l2, (x, y, z), r1, r2)
 
@@ -165,7 +165,7 @@ def _diagonalize_symmetric_unitary(s: np.ndarray) -> np.ndarray:
         if off < 1e-13:
             break
     if best_off > 1e-8:
-        raise np.linalg.LinAlgError("failed to diagonalise the symmetric unitary")
+        raise np.linalg.LinAlgError("failed to diagonalize the symmetric unitary")
     if determinant(best_p) < 0:
         best_p[:, 0] *= -1
     return best_p
@@ -261,7 +261,7 @@ def weyl_coordinates(unitary: np.ndarray, *, atol: float = 1e-12) -> np.ndarray:
 
     ``unitary`` has shape ``(..., 4, 4)`` and the result has shape ``(..., 3)``.
     Only eigenvalues are computed, so this is much cheaper than
-    :func:`canonical_decompose` and is vectorised over leading axes.
+    :func:`canonical_decompose` and is vectorized over leading axes.
     """
     u = np.asarray(unitary, dtype=complex)
     if u.shape[-2:] != (4, 4):
@@ -281,13 +281,14 @@ def in_weyl_chamber(coordinates, *, atol: float = 1e-9) -> bool:
     return bool(_QUARTER_PI + atol >= x and x + atol >= y and y + atol >= abs(z))
 
 
-def mirror_coordinates(x: float, y: float, z: float) -> tuple[float, float, float]:
+def mirror_coordinates(
+    x: float, y: float, z: float, *, atol: float = 1e-12
+) -> tuple[float, float, float]:
     """Weyl coordinate of ``SWAP · Can(x, y, z)`` (Section 4.3 of the paper).
 
     ``(x, y, z)`` must lie in the Weyl chamber, and so does the result. Gates
     close to the identity are mapped close to the SWAP corner and vice versa.
     """
-    if z > 0:
+    if z >= atol:
         return (_QUARTER_PI - z, _QUARTER_PI - y, x - _QUARTER_PI)
-    # For z = 0 the image lies on the face x = π/4, where z >= 0 by convention.
     return (_QUARTER_PI + z, _QUARTER_PI - y, _QUARTER_PI - x)

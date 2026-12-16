@@ -1,4 +1,4 @@
-"""The tutorial notebook must run from a clean kernel."""
+"""The example notebooks must run from a clean kernel."""
 
 from pathlib import Path
 
@@ -8,14 +8,23 @@ nbformat = pytest.importorskip("nbformat")
 nbclient = pytest.importorskip("nbclient")
 pytest.importorskip("matplotlib")
 pytest.importorskip("ipykernel")
-pytest.importorskip("weylchamber")  # the Weyl-chamber figures of sections 4 and 6
 
-NOTEBOOK = Path(__file__).resolve().parents[1] / "examples" / "ashn_tutorial.ipynb"
+EXAMPLES = Path(__file__).resolve().parents[1] / "examples"
 
 
 @pytest.mark.filterwarnings("ignore")
-def test_tutorial_notebook_executes(tmp_path):
-    notebook = nbformat.read(NOTEBOOK, as_version=4)
+@pytest.mark.parametrize(
+    "name, requirements, expected_figures",
+    [
+        ("ashn_tutorial", ["weylchamber"], 8),
+        ("synthesis_tutorial", ["pylatexenc", "gulps"], 5),
+        ("rebase_tutorial", ["pylatexenc", "gulps", "pytket"], 6),
+    ],
+)
+def test_notebook_executes(name, requirements, expected_figures, tmp_path):
+    for module in requirements:
+        pytest.importorskip(module)
+    notebook = nbformat.read(EXAMPLES / f"{name}.ipynb", as_version=4)
     for cell in notebook.cells:
         if cell.cell_type == "code":
             cell.outputs = []
@@ -23,11 +32,6 @@ def test_tutorial_notebook_executes(tmp_path):
         notebook, timeout=600, kernel_name="python3", resources={"metadata": {"path": str(tmp_path)}}
     )
     client.execute()
-    code_cells = [cell for cell in notebook.cells if cell.cell_type == "code"]
-    assert len(code_cells) >= 15
-    for cell in code_cells:
-        assert all(output.output_type != "error" for output in cell.outputs)
-    figures = sum(
-        "image/png" in output.get("data", {}) for cell in code_cells for output in cell.outputs
-    )
-    assert figures == 8
+    outputs = [o for cell in notebook.cells if cell.cell_type == "code" for o in cell.outputs]
+    assert outputs and all(output.output_type != "error" for output in outputs)
+    assert sum("image/png" in output.get("data", {}) for output in outputs) == expected_figures

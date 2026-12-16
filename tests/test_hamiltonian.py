@@ -1,8 +1,9 @@
+import cirq
 import numpy as np
 import pytest
 
 import cartanq
-from cartanq.linalg import PAULIS, XX, YY, ZZ, determinant, local_hamiltonian
+from cartanq.utils.linalg import PAULIS, XX, YY, ZZ, determinant, local_hamiltonian
 
 
 def test_normal_form_reconstructs_random_hamiltonians(rng):
@@ -21,7 +22,7 @@ def test_normal_form_reconstructs_random_hamiltonians(rng):
             assert abs(np.trace(h_local)) < 1e-12
 
 
-def test_normal_form_separates_local_and_two_body_parts(rng):
+def test_normal_form_separates_local_and_two_body_parts():
     a, b, c = 1.3, 0.7, -0.4
     h1 = 0.3 * PAULIS[0] - 0.8 * PAULIS[2]
     h2 = 0.5 * PAULIS[1]
@@ -67,10 +68,10 @@ def test_couplings_in_normal_form_keep_the_device_frame(coefficients):
     assert np.allclose(nf.h1, 0.3 * PAULIS[1]) and np.allclose(nf.h2, -0.2 * PAULIS[2])
 
 
-def test_coefficients_are_invariant_under_local_basis_changes(rng):
+def test_coefficients_are_invariant_under_local_basis_changes():
     base = cartanq.canonical_hamiltonian(1.1, 0.6, -0.3)
     for _ in range(20):
-        k = np.kron(cartanq.random_unitary(2, rng), cartanq.random_unitary(2, rng))
+        k = np.kron(cirq.testing.random_unitary(2), cirq.testing.random_unitary(2))
         nf = cartanq.normal_form(k @ base @ k.conj().T)
         assert np.allclose(nf.coefficients, (1.1, 0.6, -0.3), atol=1e-12)
 

@@ -15,32 +15,36 @@ up to single-qubit gates.
 Quick start::
 
     import cartanq
+    from qiskit.circuit.library import CXGate
 
     scheme = cartanq.AshN(cartanq.xy_coupling(g=1.0))
-    pulse = scheme.synthesize(cartanq.gates.CNOT)
+    pulse = scheme.implement(CXGate())       # any 4x4 unitary
     pulse.tau, pulse.omega1, pulse.omega2, pulse.delta, pulse.subscheme
-    pulse.unitary()        # equals CNOT
+    pulse.unitary()        # equals the CNOT
+
+The subpackages ``cartanq.basics`` (gates), ``cartanq.synthesis`` (two-qubit unitaries to circuits)
+and ``cartanq.transforms`` (rebase of whole circuits) need Qiskit and are loaded on first use.
 """
 
-from . import gates
-from .core import DEFAULT_MIRROR_THRESHOLD, AshN, AshNPulse, synthesize
-from .hamiltonian import (
+from importlib import import_module
+from typing import TYPE_CHECKING
+
+from .pulse.ashn import DEFAULT_MIRROR_THRESHOLD, AshN, AshNPulse, implement
+from .utils.hamiltonian import (
     NormalForm,
     canonical_hamiltonian,
     normal_form,
     xx_coupling,
     xy_coupling,
 )
-from .linalg import (
-    canonical_gate,
+from .utils.linalg import (
+    canonical_unitary,
     equal_up_to_global_phase,
     evolution_operator,
     infidelity,
     random_hermitian,
-    random_special_unitary,
-    random_unitary,
 )
-from .solver import (
+from .pulse.solver import (
     DEFAULT_MAX_DRIVE_ANGLE,
     EASolution,
     PulseParameters,
@@ -52,7 +56,7 @@ from .solver import (
     select_subscheme,
     solve_pulse,
 )
-from .weyl import (
+from .utils.weyl import (
     KAKDecomposition,
     canonical_decompose,
     canonicalize_coordinates,
@@ -60,6 +64,9 @@ from .weyl import (
     mirror_coordinates,
     weyl_coordinates,
 )
+
+if TYPE_CHECKING:  # lets editors resolve the lazily loaded subpackages
+    from . import basics, synthesis, transforms
 
 __version__ = "0.1.0"
 
@@ -75,7 +82,7 @@ __all__ = [
     "SingularTargetError",
     "Subscheme",
     "canonical_decompose",
-    "canonical_gate",
+    "canonical_unitary",
     "canonical_hamiltonian",
     "canonicalize_coordinates",
     "ea_lhs",
@@ -84,17 +91,26 @@ __all__ = [
     "evolution_operator",
     "gate_duration",
     "select_subscheme",
-    "gates",
+    "implement",
     "in_weyl_chamber",
     "infidelity",
     "mirror_coordinates",
     "normal_form",
     "random_hermitian",
-    "random_special_unitary",
-    "random_unitary",
     "solve_pulse",
-    "synthesize",
     "weyl_coordinates",
     "xx_coupling",
     "xy_coupling",
 ]
+
+_LAZY_SUBPACKAGES = ("basics", "synthesis", "transforms")
+
+
+def __getattr__(name: str):
+    if name in _LAZY_SUBPACKAGES:
+        return import_module(f"{__name__}.{name}")
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+
+
+def __dir__():
+    return sorted({*globals(), *_LAZY_SUBPACKAGES})

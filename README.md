@@ -3,14 +3,16 @@
 A Cartan-based toolkit for quantum compilation and pulse control: SU(4) circuit synthesis,
 canonical-gate qubit routing, and AshN pulse implementation.
 
-So far it contains the pulse part: time-optimal pulse control for arbitrary two-qubit gates under
-an arbitrary coupling Hamiltonian. `cartanq` implements the gate scheme of **Algorithm 1** in
+So far it contains the synthesis of two-qubit unitaries over several two-qubit gates, the rebase of
+whole circuits to these gates (see [Synthesis and rebase](#synthesis-and-rebase)), and the pulse
+part: time-optimal pulse control for arbitrary two-qubit gates under an arbitrary coupling
+Hamiltonian. The pulse part implements the gate scheme of **Algorithm 1** in
 
 > Z. Yang, D. Ding, Q. Ye, C. Huang, J. Chen, Y. Xie,
 > *Reconfigurable Quantum Instruction Set Computers for High Performance Attainable on Hardware*,
 > [arXiv:2511.06746](https://arxiv.org/abs/2511.06746).
 
-The paper calls the algorithm *genAshN*, a generalisation of the AshN scheme (ASPLOS '24) to
+The paper calls the algorithm *genAshN*, a generalization of the AshN scheme (ASPLOS '24) to
 arbitrary couplings. Here it is simply called **AshN**.
 
 Given a two-qubit coupling Hamiltonian `H` and a target `U ∈ U(4)`, the scheme returns constant
@@ -21,44 +23,55 @@ corrections such that
 U = (A1 ⊗ A2) · exp(-i τ (H + H1 ⊗ I + I ⊗ H2)) · (B1 ⊗ B2)
 ```
 
-The implementation was written from the text of the paper alone; the paper's artifact code was
+The pulse part was written from the text of the paper alone; the paper's artifact code was
 not consulted.
 
 ## Installation
 
 ```bash
-pip install -e .                  # numpy and scipy only
-pip install -e ".[test]"          # + pytest
-pip install -e ".[notebook]"      # + matplotlib, weylchamber and Jupyter execution for the example
+pip install -e .                  # numpy, scipy and qiskit
+pip install -e ".[tket,gulps]"    # + TKET and GULPS, for the functions that use them
+pip install -e ".[test]"          # + pytest, cirq-core, TKET and GULPS
+pip install -e ".[notebook]"      # + cirq-core, matplotlib, weylchamber, pylatexenc and Jupyter execution for the examples
 ```
 
-Python ≥ 3.10. The package itself runs on NumPy 1.24+ and 2.x; the notebook draws its Weyl-chamber
+Python ≥ 3.10. The package itself runs on NumPy 1.24+ and 2.x; the AshN notebook draws its Weyl-chamber
 figures with [`weylchamber`](https://github.com/qucontrol/weylchamber), which requires NumPy < 2.
+Haar-random gates in the tests and the notebooks come from `cirq.testing.random_unitary`; the
+package itself does not import Cirq. Qiskit is needed by `cartanq.basics`,
+`cartanq.synthesis` and `cartanq.transforms`. `import cartanq` alone does not load it; these subpackages are
+loaded on first use, e.g. by `cartanq.synthesis.two_qubit_unitary_to_b_circuit(U)`.
 
 ## Quick start
 
 ```python
 import numpy as np
+from qiskit.circuit.library import CXGate
 import cartanq
 
 scheme = cartanq.AshN(cartanq.xy_coupling(g=1.0))     # H = g/2 (XX + YY)
-pulse = scheme.synthesize(cartanq.gates.CNOT)
+pulse = scheme.implement(CXGate())                    # any 4×4 unitary, or an object that converts to one
 
 pulse.tau                    # 1.5708 = π/(2g), √2 faster than the CZ-based CNOT
 pulse.subscheme              # Subscheme.ND
 pulse.omega1, pulse.omega2, pulse.delta          # 0.9682, 0.9682, 0.0
 pulse.h1, pulse.h2           # drive Hamiltonians on qubit 1 and qubit 2
 pulse.a1, pulse.a2, pulse.b1, pulse.b2           # single-qubit corrections
-np.allclose(pulse.unitary(), cartanq.gates.CNOT)    # True
+np.allclose(pulse.unitary(), CXGate())           # True
 ```
+
+Qubit 1 of a pulse is the first tensor factor. Qiskit orders the factors the other way round, so for a
+Qiskit gate `a1`, `b1`, `h1` belong to its second qubit (`q[1]`) and `a2`, `b2`, `h2` to its first (`q[0]`).
 
 Any Hermitian 4×4 matrix works as a coupling, including single-qubit terms, which the drives
 cancel:
 
 ```python
-H = cartanq.random_hermitian(4, 1)     # second argument: seed or numpy Generator
-U = cartanq.random_unitary(4, 2)
-pulse = cartanq.synthesize(U, H)
+import cirq
+
+H = cartanq.random_hermitian(4, 1)                   # second argument: seed or numpy Generator
+U = cirq.testing.random_unitary(4, random_state=2)   # Haar-random target
+pulse = cartanq.implement(U, H)
 pulse.infidelity()                  # < 1e-14
 ```
 
@@ -66,22 +79,46 @@ pulse.infidelity()                  # < 1e-14
 
 | Module | Contents |
 |---|---|
-| `cartanq.core` | `AshN` (the scheme for one device coupling), `AshNPulse` (the result), `synthesize` |
-| `cartanq.solver` | `solve_pulse`, `gate_duration`, `select_subscheme`: lines 3–32 of Algorithm 1 in the canonical frame |
-| `cartanq.weyl` | KAK decomposition `canonical_decompose`, `weyl_coordinates`, `mirror_coordinates` |
-| `cartanq.hamiltonian` | `normal_form` of a coupling Hamiltonian, `xy_coupling`, `xx_coupling` |
-| `cartanq.gates` | Common gates and their Weyl coordinates |
-| `cartanq.linalg` | Pauli matrices, `canonical_gate`, random matrices, fidelity helpers |
+| `cartanq.pulse.ashn` | `AshN` (the scheme for one device coupling), `AshNPulse` (the result), `implement` |
+| `cartanq.pulse.solver` | `solve_pulse`, `gate_duration`, `select_subscheme`: lines 3–32 of Algorithm 1 in the canonical frame |
+| `cartanq.utils.weyl` | KAK decomposition `canonical_decompose`, `weyl_coordinates`, `mirror_coordinates` |
+| `cartanq.utils.hamiltonian` | `normal_form` of a coupling Hamiltonian, `xy_coupling`, `xx_coupling` |
+| `cartanq.utils.linalg` | Pauli matrices, `canonical_unitary`, random Hermitian matrices, fidelity helpers |
+| `cartanq.utils.circuit` | `qc2mat`: the matrix of a Qiskit circuit in the qubit order of this package |
+| `cartanq.basics.gates` | Qiskit gates `CanonicalGate`, `SQiSWGate`, `BGate`. `CanonicalGate(tx, ty, tz)` takes Weyl coordinates in units of π/2; `CanonicalGate.from_weyl(x, y, z)` takes them in radians, like the rest of the package |
+| `cartanq.synthesis` | `two_qubit_unitary_to_{sqisw,b,canonical,zzphase,custom}_circuit`: a 4×4 unitary as a Qiskit circuit over one family of two-qubit gates |
+| `cartanq.transforms.rebase` | `rebase_to_{canonical,sqisw,b,zzphase,custom,tk2}` for whole circuits, `normalize_canonical`, `synthesize_clifford_circuit`, `logical_optimize`, conversions between Qiskit and TKET |
 
-Useful calls beyond `synthesize`:
+Useful calls beyond `implement`:
 
 ```python
 scheme.duration(U)                       # optimal gate time; accepts batches (..., 4, 4) or (..., 3)
 scheme.subscheme(U)                      # ND, EA+ or EA-
 scheme.solve(U)                          # control parameters only, in the canonical frame
-scheme.synthesize(U, mirror=True)        # implement SWAP · U instead (gate mirroring)
-scheme.synthesize(U, mirror="auto")      # mirror only near-identity or singular targets
+scheme.implement(U, mirror=True)         # realize SWAP · U instead (gate mirroring)
+scheme.implement(U, mirror="auto")       # mirror only near-identity or singular targets
 ```
+
+## Synthesis and rebase
+
+```python
+from qiskit import QuantumCircuit
+from cartanq.synthesis import two_qubit_unitary_to_sqisw_circuit
+from cartanq.transforms.rebase import rebase_to_canonical, rebase_to_sqisw
+
+two_qubit_unitary_to_sqisw_circuit(U)    # at most three √iSWAP gates, two if x ≥ y + |z|
+
+circuit = QuantumCircuit(3)
+circuit.h(0)
+circuit.cx(0, 1)
+circuit.cx(1, 2)
+rebase_to_sqisw(circuit).count_ops()     # {'u': 11, 'sqisw': 4}
+rebase_to_canonical(circuit)             # CanonicalGate and u gates
+```
+
+The synthesis functions follow the convention below: the first tensor factor of `U` is qubit 0 of the
+circuit, so `cartanq.utils.qc2mat(circuit)` equals `U`, global phase included. The rebase functions
+take and return ordinary Qiskit circuits.
 
 ## Conventions
 
@@ -97,7 +134,7 @@ They follow the main text of the paper.
 
 ## How the solver works
 
-* **Duration and subscheme** (lines 3–11) are closed-form: `τ = max(τ0, τ+, τ−)`, minimised over
+* **Duration and subscheme** (lines 3–11) are closed-form: `τ = max(τ0, τ+, τ−)`, minimized over
   the two locally equivalent targets `(x, y, z)` and `(π/2 − x, y, −z)`.
 * **ND** (lines 12–15) reduces to two scalar equations `sinc(S τ) = sin(θ) / (k τ)`, solved by
   bracketing.
@@ -107,8 +144,8 @@ They follow the main text of the paper.
   `|Ω| + |δ|`, as the paper prescribes. The equation is evaluated in a form without removable
   singularities and without cancellation for short gates.
 * **Polishing.** For targets with a degenerate spectrum (e.g. all powers of SWAP) the root is a
-  double root and the equation fixes it to ~1e-8 only. Such solutions are refined by minimising
-  the realised Weyl-coordinate error, which restores ~1e-15.
+  double root and the equation fixes it to ~1e-8 only. Such solutions are refined by minimizing
+  the realized Weyl-coordinate error, which restores ~1e-15.
 
 ### Two things to know
 
@@ -133,7 +170,14 @@ durations of Table 3 of the paper, the closed-form CNOT pulse under XY coupling,
 solution of Fig. 4, and the full identity of Algorithm 1 for random couplings and Haar-random
 targets.
 
-## Example notebook
+## Example notebooks
+
+[`examples/synthesis_tutorial.ipynb`](examples/synthesis_tutorial.ipynb) synthesizes single two-qubit
+unitaries over canonical, √iSWAP, B, discrete RZZ and custom gates, and compares the gate counts.
+
+[`examples/rebase_tutorial.ipynb`](examples/rebase_tutorial.ipynb) rebases whole circuits, compares
+gate counts and durations for a quantum Fourier transform, and covers TKET, Clifford circuits and the
+use in a Qiskit pass manager.
 
 [`examples/ashn_tutorial.ipynb`](examples/ashn_tutorial.ipynb) walks through Algorithm 1 step by
 step and reproduces the hardware-facing results of the paper: durations, the partition of the

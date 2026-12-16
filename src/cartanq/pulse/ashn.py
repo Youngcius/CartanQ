@@ -13,8 +13,9 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from .hamiltonian import NormalForm, canonical_hamiltonian, normal_form
-from .linalg import SWAP, evolution_operator, infidelity, local_hamiltonian
+from ..utils.hamiltonian import NormalForm, canonical_hamiltonian, normal_form
+from ..utils.linalg import SWAP, evolution_operator, infidelity, local_hamiltonian
+from ..utils.weyl import _decompose_near, canonical_decompose, weyl_coordinates
 from .solver import (
     DEFAULT_MAX_DRIVE_ANGLE,
     PulseParameters,
@@ -24,9 +25,8 @@ from .solver import (
     select_subscheme,
     solve_pulse,
 )
-from .weyl import _decompose_near, canonical_decompose, weyl_coordinates
 
-__all__ = ["AshN", "AshNPulse", "DEFAULT_MIRROR_THRESHOLD", "synthesize"]
+__all__ = ["AshN", "AshNPulse", "DEFAULT_MIRROR_THRESHOLD", "implement"]
 
 #: Default L1-norm threshold below which ``mirror="auto"`` mirrors a gate.
 #: It sits between ``Can(π/8, 0, 0)`` (kept) and ``Can(π/16, 0, 0)`` (mirrored),
@@ -36,9 +36,9 @@ DEFAULT_MIRROR_THRESHOLD = 0.3
 
 @dataclass(frozen=True)
 class AshNPulse:
-    """A synthesised AshN pulse together with its single-qubit corrections.
+    """A synthesized AshN pulse together with its single-qubit corrections.
 
-    The identity realised by the pulse is::
+    The identity realized by the pulse is::
 
         target = global_phase * (a1 ⊗ a2) exp(-i tau (coupling + h1 ⊗ I + I ⊗ h2)) (b1 ⊗ b2)
 
@@ -65,8 +65,8 @@ class AshNPulse:
         The control parameters ``(Omega1, Omega2, delta)`` in the canonical
         frame, together with the subscheme and solver diagnostics.
     mirrored:
-        Whether gate mirroring was applied: the pulse then realises ``SWAP · U``
-        and the compiler has to swap the two qubit labels afterwards.
+        Whether gate mirroring was applied: the pulse then realizes ``SWAP · U``
+        and the compiler has to swap the two qubit labels afterward.
     """
 
     target: np.ndarray
@@ -130,7 +130,7 @@ class AshNPulse:
         return infidelity(self.target, self.unitary())
 
     def coordinate_error(self) -> float:
-        """Largest deviation of the realised Weyl coordinate from the target's."""
+        """Largest deviation of the realized Weyl coordinate from the target's."""
         return self.parameters.coordinate_error()
 
     def __repr__(self) -> str:
@@ -159,11 +159,12 @@ class AshN:
     Examples
     --------
     >>> import numpy as np, cartanq
+    >>> from qiskit.circuit.library import CXGate
     >>> scheme = cartanq.AshN(cartanq.xy_coupling(g=1.0))
-    >>> pulse = scheme.synthesize(cartanq.gates.CNOT)
+    >>> pulse = scheme.implement(CXGate())
     >>> pulse.subscheme.value, round(pulse.tau / np.pi, 6)
     ('ND', 0.5)
-    >>> bool(np.allclose(pulse.unitary(), cartanq.gates.CNOT))
+    >>> bool(np.allclose(pulse.unitary(), CXGate()))
     True
     """
 
@@ -218,7 +219,7 @@ class AshN:
         """Control parameters in the canonical frame (lines 3-32 of Algorithm 1).
 
         ``target`` is a 4x4 unitary or a Weyl coordinate ``(x, y, z)``. The
-        result ignores single-qubit corrections; use :meth:`synthesize` for the
+        result ignores single-qubit corrections; use :meth:`implement` for the
         complete decomposition.
         """
         return solve_pulse(
@@ -228,7 +229,7 @@ class AshN:
             max_drive_angle=max_drive_angle,
         )
 
-    def synthesize(
+    def implement(
         self,
         target: np.ndarray,
         *,
@@ -269,17 +270,17 @@ class AshN:
             x, y, z = weyl_coordinates(unitary)
             if x + y + abs(z) > mirror_threshold:
                 try:
-                    return self._synthesize(unitary, False, options)
+                    return self._implement(unitary, False, options)
                 except SingularTargetError:
                     pass
-            return self._synthesize(SWAP @ unitary, True, options)
+            return self._implement(SWAP @ unitary, True, options)
         if not isinstance(mirror, (bool, np.bool_)):
             raise ValueError("mirror must be True, False or 'auto'")
         if mirror:
-            return self._synthesize(SWAP @ unitary, True, options)
-        return self._synthesize(unitary, False, options)
+            return self._implement(SWAP @ unitary, True, options)
+        return self._implement(unitary, False, options)
 
-    def _synthesize(self, unitary: np.ndarray, mirrored: bool, options: dict) -> AshNPulse:
+    def _implement(self, unitary: np.ndarray, mirrored: bool, options: dict) -> AshNPulse:
         nf = self.normal_form
         outer = canonical_decompose(unitary)  # line 1
         params = solve_pulse(outer.coordinates, nf.coefficients, **options)  # lines 3-32
@@ -317,6 +318,6 @@ class AshN:
         )
 
 
-def synthesize(target: np.ndarray, coupling, **kwargs) -> AshNPulse:
-    """Shorthand for ``AshN(coupling).synthesize(target, **kwargs)``."""
-    return AshN(coupling).synthesize(target, **kwargs)
+def implement(target: np.ndarray, coupling, **kwargs) -> AshNPulse:
+    """Shorthand for ``AshN(coupling).implement(target, **kwargs)``."""
+    return AshN(coupling).implement(target, **kwargs)

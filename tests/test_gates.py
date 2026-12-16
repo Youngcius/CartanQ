@@ -1,49 +1,112 @@
 import numpy as np
 import pytest
+from qiskit import QuantumCircuit
+from qiskit.circuit import Parameter
+from qiskit.quantum_info import Operator
 
 import cartanq
-from cartanq import gates
+import gates_ref
+from cartanq.basics import BGate, CanonicalGate, SQiSWGate
 
 MATRICES = {
-    "CNOT": gates.CNOT,
-    "CZ": gates.CZ,
-    "CV": gates.CV,
-    "iSWAP": gates.ISWAP,
-    "SQiSW": gates.SQISW,
-    "SWAP": gates.SWAP,
-    "SQSW": gates.SQSW,
-    "QTSW": gates.QTSW,
-    "B": gates.B,
-    "ECP": gates.ECP,
-    "QFT": gates.QFT2,
+    "CNOT": gates_ref.CNOT,
+    "CZ": gates_ref.CZ,
+    "CV": gates_ref.CV,
+    "iSWAP": gates_ref.ISWAP,
+    "SQiSW": gates_ref.SQISW,
+    "SWAP": gates_ref.SWAP,
+    "SQSW": gates_ref.SQSW,
+    "QTSW": gates_ref.QTSW,
+    "B": gates_ref.B,
+    "ECP": gates_ref.ECP,
+    "QFT": gates_ref.QFT2,
 }
 
 
 def test_every_named_coordinate_has_a_matrix():
-    assert set(MATRICES) == set(gates.WEYL_COORDINATES)
+    assert set(MATRICES) == set(gates_ref.WEYL_COORDINATES)
 
 
 @pytest.mark.parametrize("name", sorted(MATRICES))
 def test_named_gate_is_unitary_with_the_tabulated_weyl_coordinate(name):
     gate = MATRICES[name]
     assert np.allclose(gate.conj().T @ gate, np.eye(4), atol=1e-14)
-    assert np.allclose(cartanq.weyl_coordinates(gate), gates.WEYL_COORDINATES[name], atol=1e-12)
-    assert cartanq.in_weyl_chamber(gates.WEYL_COORDINATES[name])
+    assert np.allclose(cartanq.weyl_coordinates(gate), gates_ref.WEYL_COORDINATES[name], atol=1e-12)
+    assert cartanq.in_weyl_chamber(gates_ref.WEYL_COORDINATES[name])
 
 
 def test_roots_of_gates():
-    assert np.allclose(gates.SQISW @ gates.SQISW, gates.ISWAP)
-    assert np.allclose(gates.SQSW @ gates.SQSW, gates.SWAP)
-    assert np.allclose(np.linalg.matrix_power(gates.QTSW, 4), gates.SWAP)
-    assert np.allclose(gates.CV @ gates.CV, gates.CNOT)
+    assert np.allclose(gates_ref.SQISW @ gates_ref.SQISW, gates_ref.ISWAP)
+    assert np.allclose(gates_ref.SQSW @ gates_ref.SQSW, gates_ref.SWAP)
+    assert np.allclose(np.linalg.matrix_power(gates_ref.QTSW, 4), gates_ref.SWAP)
+    assert np.allclose(gates_ref.CV @ gates_ref.CV, gates_ref.CNOT)
 
 
 def test_fractional_gate():
-    half_cnot = gates.fractional_gate("CNOT", 0.5)
-    assert np.allclose(cartanq.weyl_coordinates(half_cnot), gates.WEYL_COORDINATES["CV"], atol=1e-12)
+    half_cnot = gates_ref.fractional_gate("CNOT", 0.5)
+    assert np.allclose(cartanq.weyl_coordinates(half_cnot), gates_ref.WEYL_COORDINATES["CV"], atol=1e-12)
     assert np.allclose(
-        cartanq.weyl_coordinates(gates.fractional_gate("SWAP", 0.25)),
-        gates.WEYL_COORDINATES["QTSW"],
+        cartanq.weyl_coordinates(gates_ref.fractional_gate("SWAP", 0.25)),
+        gates_ref.WEYL_COORDINATES["QTSW"],
         atol=1e-12,
     )
-    assert np.allclose(gates.fractional_gate("B", 0.0), np.eye(4))
+    assert np.allclose(gates_ref.fractional_gate("B", 0.0), np.eye(4))
+
+
+# The Qiskit gates of cartanq.basics
+PARAMETERS = [(0.5, 0.0, 0.0), (0.5, 0.25, 0.0), (0.43, 0.21, -0.1), (-0.7, 1.3, 0.2)]
+
+
+@pytest.mark.parametrize("t", PARAMETERS)
+def test_canonical_gate_takes_weyl_coordinates_in_units_of_half_pi(t):
+    radians = np.pi / 2 * np.array(t)
+    expected = cartanq.canonical_unitary(*radians)
+    assert np.allclose(CanonicalGate(*t), expected, atol=1e-14)
+    assert np.allclose(CanonicalGate.from_weyl(*radians), expected, atol=1e-14)
+    assert np.allclose(CanonicalGate.from_weyl(*radians).params, t, atol=1e-14)
+
+
+@pytest.mark.parametrize("t", PARAMETERS)
+def test_canonical_gate_definition_equals_its_matrix_including_the_phase(t):
+    gate = CanonicalGate(*t)
+    assert np.allclose(Operator(gate.definition).data, gate, atol=1e-12)
+
+
+def test_controlled_canonical_gate():
+    gate = CanonicalGate(0.4, 0.2, 0.1)
+    circuit = QuantumCircuit(3)
+    circuit.append(gate.control(1), [0, 1, 2])
+    expected = np.eye(8, dtype=complex)
+    expected[1::2, 1::2] = np.asarray(gate)  # qubit 0, the control, is the last tensor factor
+    assert np.allclose(Operator(circuit.decompose(reps=6)).data, expected, atol=1e-10)
+
+
+def test_canonical_gate_with_unbound_parameters():
+    tx, ty = Parameter("tx"), Parameter("ty")
+    gate = CanonicalGate(tx, ty, 0.1)
+    assert not gate.is_xx_rot
+    circuit = QuantumCircuit(2)
+    circuit.append(gate, [0, 1])
+    bound = circuit.assign_parameters({tx: 0.4, ty: 0.2})
+    for candidate in (bound, bound.decompose(), circuit.decompose().assign_parameters({tx: 0.4, ty: 0.2})):
+        assert np.allclose(Operator(candidate).data, CanonicalGate(0.4, 0.2, 0.1), atol=1e-12)
+
+
+def test_is_xx_rot():
+    assert CanonicalGate(0.3, 0, 0).is_xx_rot
+    assert CanonicalGate(0.3, 1e-9, -1e-9).is_xx_rot
+    assert not CanonicalGate(0.3, 0.1, 0).is_xx_rot
+    assert not CanonicalGate(0.3, 0, 0.1).is_xx_rot
+
+
+def test_inverse_of_canonical_gate():
+    gate = CanonicalGate(0.43, 0.21, -0.1)
+    assert np.allclose(np.asarray(gate.inverse()) @ np.asarray(gate), np.eye(4), atol=1e-14)
+
+
+def test_fixed_gates():
+    assert np.allclose(SQiSWGate(), gates_ref.SQISW, atol=1e-14)
+    assert np.allclose(BGate(), gates_ref.B.conj(), atol=1e-14)  # Can(-1/2, -1/4, 0), locally equivalent to B
+    assert np.allclose(cartanq.weyl_coordinates(np.asarray(BGate())), gates_ref.WEYL_COORDINATES["B"], atol=1e-12)
+    for gate in (SQiSWGate(), BGate()):
+        assert np.allclose(Operator(gate.definition).data, gate, atol=1e-12)

@@ -1,12 +1,14 @@
 """Tests of the canonical-frame solver (lines 3-32 of Algorithm 1)."""
 
+import cirq
 import numpy as np
 import pytest
 
 import cartanq
-from cartanq import Subscheme, gates
-from cartanq.linalg import I2, X, XX, YY, Z
-from cartanq.solver import _ea_amplitudes
+import gates_ref
+from cartanq import Subscheme
+from cartanq.utils.linalg import I2, X, XX, YY, Z
+from cartanq.pulse.solver import _ea_amplitudes
 
 from conftest import COUPLINGS, weyl_lattice
 
@@ -41,14 +43,14 @@ XY_DURATIONS = {
 @pytest.mark.parametrize("name", sorted(XY_DURATIONS))
 def test_durations_of_common_gates_under_xy_coupling(name):
     g = 1.7
-    tau = cartanq.gate_duration(gates.WEYL_COORDINATES[name], (g / 2, g / 2, 0.0))
+    tau = cartanq.gate_duration(gates_ref.WEYL_COORDINATES[name], (g / 2, g / 2, 0.0))
     assert tau * g / PI == pytest.approx(XY_DURATIONS[name], abs=1e-12)
 
 
 def test_cnot_is_faster_than_the_conventional_cz_scheme():
     # Section 4.4: π/(2g) versus π/(√2 g) on flux-tunable transmons.
     g = 1.0
-    tau = cartanq.gate_duration(gates.WEYL_COORDINATES["CNOT"], (g / 2, g / 2, 0.0))
+    tau = cartanq.gate_duration(gates_ref.WEYL_COORDINATES["CNOT"], (g / 2, g / 2, 0.0))
     assert tau == pytest.approx(PI / (2 * g))
     assert (PI / (np.sqrt(2) * g)) / tau == pytest.approx(np.sqrt(2))
 
@@ -56,7 +58,7 @@ def test_cnot_is_faster_than_the_conventional_cz_scheme():
 def test_gate_duration_matches_the_bound_of_theorem_1(rng):
     for _ in range(200):
         a, b, c = np.sort(np.abs(rng.normal(size=3)))[::-1] * [1, 1, rng.choice([-1, 1])]
-        x, y, z = cartanq.weyl_coordinates(cartanq.random_unitary(4, rng))
+        x, y, z = cartanq.weyl_coordinates(cirq.testing.random_unitary(4))
         tau1 = max(x / a, (x + y + z) / (a + b + c), (x + y - z) / (a + b - c))
         tau2 = max(
             (PI / 2 - x) / a,
@@ -66,8 +68,8 @@ def test_gate_duration_matches_the_bound_of_theorem_1(rng):
         assert cartanq.gate_duration((x, y, z), (a, b, c)) == pytest.approx(min(tau1, tau2))
 
 
-def test_gate_duration_is_vectorised(rng):
-    coordinates = cartanq.weyl_coordinates(np.array([cartanq.random_unitary(4, rng) for _ in range(12)]))
+def test_gate_duration_is_vectorized():
+    coordinates = cartanq.weyl_coordinates(np.array([cirq.testing.random_unitary(4) for _ in range(12)]))
     durations = cartanq.gate_duration(coordinates.reshape(3, 4, 3), (1.0, 0.6, 0.2))
     assert durations.shape == (3, 4)
     assert durations[1, 2] == pytest.approx(cartanq.gate_duration(coordinates[6], (1.0, 0.6, 0.2)))
@@ -82,7 +84,7 @@ def test_gate_duration_is_vectorised(rng):
 def test_haar_average_duration_reproduces_table_3(coefficients, expected):
     """Table 3: average SU(4) duration of 1.341/g (XY) and 1.178/g (XX)."""
     rng = np.random.default_rng(3)
-    unitaries = np.array([cartanq.random_unitary(4, rng) for _ in range(20000)])
+    unitaries = np.array([cirq.testing.random_unitary(4) for _ in range(20000)])
     durations = cartanq.gate_duration(cartanq.weyl_coordinates(unitaries), coefficients)
     assert durations.mean() == pytest.approx(expected, abs=0.01)
 
@@ -137,8 +139,8 @@ def test_ea_lhs_equals_the_formula_printed_in_the_paper(rng):
         checked += 1
 
 
-def test_ea_parametrisation_gives_the_spectrum_and_the_trace(rng):
-    """(alpha, beta) parametrise the triplet eigenvalues; lhs is Tr[exp(-itH) YY] on it."""
+def test_ea_parametrization_gives_the_spectrum_and_the_trace(rng):
+    """(alpha, beta) parametrize the triplet eigenvalues; lhs is Tr[exp(-itH) YY] on it."""
     for _ in range(300):
         alpha, beta, eta, t = random_ea_point(rng)
         drive, detuning = _ea_amplitudes(alpha, beta, eta)
@@ -180,7 +182,7 @@ def test_undriven_evolution_solves_the_ea_equation():
 
 def test_cnot_under_xy_coupling_has_a_closed_form():
     g = 1.3
-    pulse = cartanq.solve_pulse(gates.WEYL_COORDINATES["CNOT"], (g / 2, g / 2, 0.0))
+    pulse = cartanq.solve_pulse(gates_ref.WEYL_COORDINATES["CNOT"], (g / 2, g / 2, 0.0))
     assert pulse.subscheme is Subscheme.ND
     assert pulse.tau == pytest.approx(PI / (2 * g))
     # S tau = π  =>  Omega1 = Omega2 = sqrt(15) g / 4: only qubit 1 is driven.
@@ -214,7 +216,7 @@ def test_swap_under_xx_coupling_matches_figure_4():
     gives (alpha, beta) = (2/3, 1) exactly.
     """
     g = 1.0
-    pulse = cartanq.solve_pulse(gates.WEYL_COORDINATES["SWAP"], (g, 0.0, 0.0))
+    pulse = cartanq.solve_pulse(gates_ref.WEYL_COORDINATES["SWAP"], (g, 0.0, 0.0))
     assert pulse.subscheme in (Subscheme.EA_PLUS, Subscheme.EA_MINUS)
     assert pulse.tau == pytest.approx(0.75 * PI / g)
     assert pulse.ea.eta == pytest.approx(1.0)
@@ -227,7 +229,7 @@ def test_swap_under_xx_coupling_matches_figure_4():
 def test_iswap_under_xx_coupling_only_needs_a_detuning():
     # H = g XX + delta (ZI + IZ): the odd-parity block swaps, the even one makes a 2π turn.
     g = 0.8
-    pulse = cartanq.solve_pulse(gates.WEYL_COORDINATES["iSWAP"], (g, 0.0, 0.0))
+    pulse = cartanq.solve_pulse(gates_ref.WEYL_COORDINATES["iSWAP"], (g, 0.0, 0.0))
     assert pulse.tau == pytest.approx(PI / (2 * g))
     assert abs(pulse.omega1) + abs(pulse.omega2) == pytest.approx(0.0, abs=1e-9)
     assert abs(pulse.delta) == pytest.approx(np.sqrt(3) / 2 * g, abs=1e-9)
@@ -277,9 +279,9 @@ def test_pulses_on_a_lattice_of_the_weyl_chamber(name):
 
 
 @pytest.mark.parametrize("name", sorted(COUPLINGS))
-def test_pulses_for_haar_random_targets(name, rng):
+def test_pulses_for_haar_random_targets(name):
     coefficients = COUPLINGS[name]
-    targets = cartanq.weyl_coordinates(np.array([cartanq.random_unitary(4, rng) for _ in range(60)]))
+    targets = cartanq.weyl_coordinates(np.array([cirq.testing.random_unitary(4) for _ in range(60)]))
     for coordinates in targets:
         pulse = cartanq.solve_pulse(coordinates, coefficients)
         assert pulse.coordinate_error() < 1e-11
@@ -292,7 +294,7 @@ def test_pulses_for_random_couplings_and_targets(rng):
     for _ in range(300):
         magnitudes = np.sort(np.abs(rng.normal(size=3)))[::-1]
         coefficients = (magnitudes[0], magnitudes[1], magnitudes[2] * rng.choice([-1, 1]))
-        coordinates = cartanq.weyl_coordinates(cartanq.random_unitary(4, rng))
+        coordinates = cartanq.weyl_coordinates(cirq.testing.random_unitary(4))
         pulse = cartanq.solve_pulse(coordinates, coefficients)
         seen.add(pulse.subscheme)
         assert pulse.coordinate_error() < 1e-11
@@ -300,9 +302,9 @@ def test_pulses_for_random_couplings_and_targets(rng):
     assert seen == set(Subscheme)
 
 
-def test_all_three_subschemes_partition_the_chamber_under_xy_coupling(rng):
+def test_all_three_subschemes_partition_the_chamber_under_xy_coupling():
     """Fig. 6(b): under XY coupling ND, EA+ and EA- all occupy a finite volume."""
-    targets = cartanq.weyl_coordinates(np.array([cartanq.random_unitary(4, rng) for _ in range(300)]))
+    targets = cartanq.weyl_coordinates(np.array([cirq.testing.random_unitary(4) for _ in range(300)]))
     counts = {s: 0 for s in Subscheme}
     for coordinates in targets:
         counts[cartanq.solve_pulse(coordinates, (0.5, 0.5, 0.0)).subscheme] += 1
@@ -310,8 +312,8 @@ def test_all_three_subschemes_partition_the_chamber_under_xy_coupling(rng):
     assert counts[Subscheme.ND] > counts[Subscheme.EA_PLUS] + counts[Subscheme.EA_MINUS]
 
 
-def test_select_subscheme_agrees_with_the_solver(rng):
-    targets = cartanq.weyl_coordinates(np.array([cartanq.random_unitary(4, rng) for _ in range(150)]))
+def test_select_subscheme_agrees_with_the_solver():
+    targets = cartanq.weyl_coordinates(np.array([cirq.testing.random_unitary(4) for _ in range(150)]))
     for name in ["XY", "XX", "generic+", "generic-", "XXZ"]:
         coefficients = COUPLINGS[name]
         labels = cartanq.select_subscheme(targets, coefficients)
@@ -324,16 +326,16 @@ def test_select_subscheme_agrees_with_the_solver(rng):
                 assert cartanq.select_subscheme(coordinates, coefficients) is pulse.subscheme
     # Batches keep their shape; a single coordinate gives the enum.
     assert cartanq.select_subscheme(targets.reshape(10, 15, 3), (0.5, 0.5, 0.0)).shape == (10, 15)
-    assert cartanq.select_subscheme(gates.WEYL_COORDINATES["CNOT"], (0.5, 0.5, 0.0)) is Subscheme.ND
+    assert cartanq.select_subscheme(gates_ref.WEYL_COORDINATES["CNOT"], (0.5, 0.5, 0.0)) is Subscheme.ND
     # Under XX coupling ND only covers the CNOT family (y = z = 0).
     assert cartanq.select_subscheme((0.5, 0.2, 0.1), (1.0, 0.0, 0.0)) is Subscheme.EA_MINUS
     assert cartanq.select_subscheme((0.5, 0.2, -0.1), (1.0, 0.0, 0.0)) is Subscheme.EA_PLUS
 
 
-def test_ea_plus_and_ea_minus_are_mirror_images(rng):
+def test_ea_plus_and_ea_minus_are_mirror_images():
     """Flipping the signs of c and z exchanges EA+ and EA- (Corollary 4)."""
     for _ in range(40):
-        x, y, z = cartanq.weyl_coordinates(cartanq.random_unitary(4, rng))
+        x, y, z = cartanq.weyl_coordinates(cirq.testing.random_unitary(4))
         if x > PI / 4 - 1e-3:
             continue
         coefficients = (1.0, 0.7, 0.3)
@@ -371,7 +373,7 @@ def test_working_coordinates_use_the_faster_representative():
 
 def test_minimal_penalty_root_is_selected():
     """The solver must return the root of smallest |Omega| + |delta| (Section 4.2)."""
-    pulse = cartanq.solve_pulse(gates.WEYL_COORDINATES["SWAP"], (1.0, 0.0, 0.0), polish=False)
+    pulse = cartanq.solve_pulse(gates_ref.WEYL_COORDINATES["SWAP"], (1.0, 0.0, 0.0), polish=False)
     ea = pulse.ea
     # Brute force: scan a fine grid for points that solve the equation.
     alpha, beta = np.meshgrid(np.linspace(0, 1, 801), np.linspace(0, 4, 1601), indexing="ij")
