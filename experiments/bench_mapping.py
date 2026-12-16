@@ -78,7 +78,7 @@ def coupling_map(topology: str, size: int) -> CouplingMap:
         distance += 2
     nodes = [0]
     for node in nodes:  # grows on the way
-        nodes += [q for q in sorted(device.neighbors(node)) if q not in nodes]
+        nodes += [q for q in dict.fromkeys(device.neighbors(node)) if q not in nodes]
     return device.reduce(nodes[:size])
 
 
