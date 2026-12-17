@@ -88,6 +88,7 @@ pulse.infidelity()                  # < 1e-14
 | `cartanq.utils.hamiltonian` | `normal_form` of a coupling Hamiltonian, `xy_coupling`, `xx_coupling`, `xxz_coupling` |
 | `cartanq.utils.linalg` | Pauli matrices, `canonical_unitary`, random Hermitian matrices, fidelity helpers |
 | `cartanq.utils.circuit` | `qc2mat`: the matrix of a Qiskit circuit in the qubit order of this package; `qiskit_to_tket`, `tket_to_qiskit` |
+| `cartanq.utils.topology` | `gene_{chain,hhex,square,all2all}_coupling_map(size)`: Qiskit coupling maps of common devices with any number of qubits |
 | `cartanq.basics.gates` | Qiskit gates `CanonicalGate`, `SQiSWGate`, `BGate`. `CanonicalGate(tx, ty, tz)` takes Weyl coordinates in units of π/2; `CanonicalGate.from_weyl(x, y, z)` takes them in radians, like the rest of the package |
 | `cartanq.synthesis` | `two_qubit_unitary_to_{sqisw,b,canonical,zzphase,custom}_circuit`: a 4×4 unitary as a Qiskit circuit over one family of two-qubit gates; `SynthesisCost`: what that costs, without the synthesis |
 | `cartanq.transforms.rebase` | `rebase_to_{canonical,sqisw,b,zzphase,custom,tk2}` for whole circuits, `normalize_canonical`, `synthesize_clifford_circuit`, `logical_optimize` |
@@ -227,6 +228,47 @@ Neither method is the better one for all circuits. On QFT circuits with CX gates
 merge only with gates directly next to them, and about even with SABRE if they are also merged across commuting
 gates, as `absorb_swaps` does; `examples/route_qft.py` shows both.
 
+## Mapping benchmark
+
+[`experiments/bench_mapping.py`](experiments/bench_mapping.py) compares SABRE and Canopus in the setting of
+arXiv:2511.04608: 12 QASMBench circuits with 11 to 27 qubits ([`experiments/circuits`](experiments/circuits)),
+three topologies, and six instruction sets with their costs in units of one CX gate: CX, RZZ(π/6, π/4, π/2)
+(`zzphase`), √iSWAP (`sqisw`), the latter two with their mirror gates (`zzphase_`, `sqisw_`), and RZZ with √iSWAP
+and iSWAP (`het`). The circuits are optimized by TKET first. Both methods have the same search
+settings, and the seeds are fixed, so repeated runs give the same circuits.
+
+```bash
+pip install -e ".[examples,gulps]"
+python experiments/bench_mapping.py           # 756 mappings, about 3 minutes on 9 cores; writes results/mapping.csv
+python experiments/bench_mapping.py --show    # the tables of that file, also by circuit and with absorb_swaps
+```
+
+Routing overhead, SABRE → Canopus: the cost after mapping over that of the unmapped circuit with CX gates, as
+geometric mean over the circuits (3 seeds each), with SWAPs merged into gates directly next to them. Lower is better.
+
+| Instruction set | Chain | Heavy hexagon | Square grid |
+|---|---|---|---|
+| **Total cost** | | | |
+| `cx` | 1.90 → 1.96 (+3 %) | 2.21 → 2.15 (−2 %) | 1.64 → 1.49 (−9 %) |
+| `zzphase` | 1.65 → 1.75 (+6 %) | 1.96 → 1.97 (+0 %) | 1.34 → 1.26 (−6 %) |
+| `sqisw` | 1.75 → 1.79 (+3 %) | 2.02 → 1.92 (−5 %) | 1.63 → 1.44 (−12 %) |
+| `zzphase_` | 1.36 → 1.45 (+6 %) | 1.58 → 1.57 (−1 %) | 1.16 → 1.07 (−7 %) |
+| `sqisw_` | 1.47 → 1.52 (+4 %) | 1.68 → 1.61 (−4 %) | 1.32 → 1.18 (−10 %) |
+| `het` | 1.39 → 1.48 (+7 %) | 1.62 → 1.59 (−2 %) | 1.18 → 1.08 (−9 %) |
+| **Critical path** | | | |
+| `cx` | 1.99 → 1.84 (−7 %) | 2.64 → 2.37 (−10 %) | 1.81 → 1.59 (−12 %) |
+| `zzphase` | 1.75 → 1.66 (−5 %) | 2.37 → 2.12 (−11 %) | 1.52 → 1.32 (−13 %) |
+| `sqisw` | 1.84 → 1.67 (−9 %) | 2.42 → 2.04 (−15 %) | 1.78 → 1.53 (−14 %) |
+| `zzphase_` | 1.45 → 1.37 (−5 %) | 1.91 → 1.72 (−10 %) | 1.30 → 1.15 (−12 %) |
+| `sqisw_` | 1.54 → 1.42 (−7 %) | 2.01 → 1.79 (−11 %) | 1.44 → 1.24 (−14 %) |
+| `het` | 1.47 → 1.41 (−4 %) | 1.95 → 1.74 (−11 %) | 1.32 → 1.13 (−15 %) |
+
+Canopus shortens the critical path in all 18 settings, by 10 % on average. It lowers the total cost on the square
+grid by 9 %; on chains it raises it by 5 %, and on heavy hexagons it lowers it by 2 %, both less than the spread
+between the circuits. A mapping takes one to two seconds with Canopus and less than 0.1 s with SABRE. Five times as
+many layouts (`layout_trials=300`, tried with CX only) lower the total cost of both by up to 3 % and hardly change
+the comparison.
+
 ## Example scripts
 
 Each `examples/rebase_*.py` rebases one circuit to canonical, TK2, √iSWAP, B and ZZPhase gates,
@@ -240,7 +282,7 @@ critical path) of each. They need pytket and prettytable (`pip install -e ".[exa
 | [`rebase_qft.py`](examples/rebase_qft.py) | quantum Fourier transform on 4 qubits | XX |
 | [`rebase_random_unitary.py`](examples/rebase_random_unitary.py) | a Haar-random two-qubit unitary | XX |
 
-`route_*.py` map a circuit onto a chain or a grid with SABRE and with Canopus and compare the cost of the
+`route_*.py` map a circuit onto a chain, a heavy hexagon or a grid with SABRE and with Canopus and compare the cost of the
 results; `qft_scaling.py` counts the gates of mapped QFT circuits. They need prettytable, and GULPS for the
 gate sets `zzphase` and `het`:
 

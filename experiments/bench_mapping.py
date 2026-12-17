@@ -27,17 +27,26 @@ from prettytable import PrettyTable
 from qiskit import QuantumCircuit
 from qiskit.circuit import Parameter
 from qiskit.circuit.library import CXGate, RZZGate, UGate, iSwapGate
-from qiskit.transpiler import CouplingMap, InstructionProperties, Target
+from qiskit.transpiler import InstructionProperties, Target
 
 import cartanq
 from cartanq.basics import CanonicalGate, SQiSWGate
 from cartanq.synthesis import SynthesisCost
 from cartanq.transforms.mapping import absorb_swaps, map_to_target
 from cartanq.transforms.rebase import rebase_to_canonical, rebase_to_tk2
+from cartanq.utils import (
+    gene_chain_coupling_map,
+    gene_hhex_coupling_map,
+    gene_square_coupling_map,
+)
 
 HERE = Path(__file__).parent
 CIRCUITS = {path.stem: path for path in sorted((HERE / "circuits").glob("*.qasm"))}
-TOPOLOGIES = ("chain", "hhex", "square")
+TOPOLOGIES = {
+    "chain": gene_chain_coupling_map,
+    "hhex": gene_hhex_coupling_map,
+    "square": gene_square_coupling_map,
+}
 METHODS = ("sabre", "canopus")
 RZZ = [(RZZGate(math.pi / k), cost) for k, cost in ((6, 1 / 3), (4, 1 / 2), (2, 1.0))]
 #: Two-qubit gates and their costs. A trailing underscore: with the mirror gates.
@@ -66,28 +75,12 @@ FIELDS = ["circuit", "topology", "isa", "method", "seed", "swaps", *COSTS]
 FIELDS += ["logical_count", "logical_depth", "seconds"]
 
 
-def coupling_map(topology: str, size: int) -> CouplingMap:
-    """A connected device with ``size`` qubits."""
-    if topology == "chain":
-        return CouplingMap.from_line(size)
-    if topology == "square":  # the first qubits of the squarest grid that has so many
-        rows = math.isqrt(size)
-        return CouplingMap.from_grid(rows, math.ceil(size / rows)).reduce(range(size))
-    distance = 3  # heavy hexagon: the qubits closest to a corner
-    while (device := CouplingMap.from_heavy_hex(distance)).size() < size:
-        distance += 2
-    nodes = [0]
-    for node in nodes:  # grows on the way
-        nodes += [q for q in dict.fromkeys(device.neighbors(node)) if q not in nodes]
-    return device.reduce(nodes[:size])
-
-
 def make_target(topology: str, isa: str, size: int) -> Target:
     """The device with the gates of ``isa``; their costs are given as durations."""
     target = Target(num_qubits=size)
     parameters = [Parameter(name) for name in "abc"]
     target.add_instruction(UGate(*parameters), {(q,): None for q in range(size)})
-    edges = coupling_map(topology, size).get_edges()
+    edges = TOPOLOGIES[topology](size).get_edges()
     for k, (gate, cost) in enumerate(ISAS[isa]):
         properties = InstructionProperties(duration=cost)
         target.add_instruction(gate, dict.fromkeys(edges, properties), name=f"{gate.name}_{k}")
@@ -185,7 +178,7 @@ def show(rows: list[dict]) -> None:
 def main() -> None:
     parser = argparse.ArgumentParser(description="SABRE against Canopus on many circuits.")
     parser.add_argument("-c", "--circuits", nargs="+", choices=CIRCUITS, default=list(CIRCUITS))
-    parser.add_argument("-t", "--topologies", nargs="+", choices=TOPOLOGIES, default=TOPOLOGIES)
+    parser.add_argument("-t", "--topologies", nargs="+", choices=TOPOLOGIES, default=list(TOPOLOGIES))
     parser.add_argument("-i", "--isas", nargs="+", choices=ISAS, default=list(ISAS))
     parser.add_argument("--seeds", type=int, default=3, help="number of seeds (default: 3)")
     parser.add_argument("--jobs", type=int, default=max(1, (os.cpu_count() or 2) // 2))

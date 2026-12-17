@@ -7,9 +7,12 @@ and the bookkeeping of layouts are Qiskit's.
 
 from __future__ import annotations
 
+from collections import defaultdict
 from collections.abc import Callable
+from copy import copy
 
 import numpy as np
+from qiskit import QuantumCircuit
 from qiskit.circuit import Gate
 from qiskit.circuit.library import SwapGate
 from qiskit.converters import circuit_to_dag, dag_to_circuit
@@ -146,8 +149,10 @@ class CanopusSwap(TransformationPass):
         """For every two-qubit gate its block, and its cost without and with a SWAP per ``kind``."""
         keys, new = [], {}
         for node in nodes:
-            key = None
-            if isinstance(node.op, Gate) and node.op.num_qubits == 2:
+            key = None  # what is known already stands for itself
+            if isinstance(node.op, _AnalyzedGate):
+                key = node.op.costs
+            elif isinstance(node.op, Gate) and node.op.num_qubits == 2:
                 if node.op.is_parameterized():
                     raise ValueError(
                         f"cannot route gate '{node.op.name}' with unbound parameters by its cost"
@@ -169,14 +174,18 @@ class CanopusSwap(TransformationPass):
             ]
             for (key, block), costs in zip(new.items(), np.moveaxis(values, 2, 0), strict=True):
                 self._analyzed[key] = (block, costs[:, 0].tolist(), costs[:, 1].tolist())
-        return [key and self._analyzed[key] for key in keys]
+        return [self._analyzed[key] if isinstance(key, bytes) else key for key in keys]
 
     def _route(self, circuit: _Circuit, rng: np.random.Generator) -> tuple[list, list[int], tuple]:
         """Steps ``(index of the node or None for a SWAP, physical qubits)``, layout and cost."""
-        size, distance = self.coupling_map.size(), self.coupling_map.distance_matrix
+        size, distance = self.coupling_map.size(), self.coupling_map.distance_matrix.tolist()
         position = list(range(size))  # where the qubit that started on each physical qubit is
         schedule = _Schedule(self, circuit)
         steps: list[tuple[int | None, tuple[int, ...]]] = []
+
+        def place(k, qubits):
+            steps.append((k, qubits))
+            schedule.place(k, qubits)
 
         def swap(p, q):
             steps.append((None, (p, q)))
@@ -186,16 +195,15 @@ class CanopusSwap(TransformationPass):
 
         waiting = list(circuit.num_predecessors)
         ready = [k for k, number in enumerate(waiting) if number == 0]
-        saved = None  # the state before the SWAPs that have not enabled any gate so far
+        saved = None  # number of steps before the SWAPs that have not enabled any gate so far
         while True:
             blocked, placed = [], False
             for k in ready:  # grows on the way
-                qubits = tuple(position[a] for a in circuit.qubits[k])
-                if circuit.gates[k] and distance[qubits] > 1:
+                qubits = tuple([position[a] for a in circuit.qubits[k]])
+                if circuit.gates[k] and distance[qubits[0]][qubits[1]] > 1:
                     blocked.append(k)
                     continue
-                schedule.place(k, qubits)
-                steps.append((k, qubits))
+                place(k, qubits)
                 placed = True
                 for successor in circuit.successors[k]:
                     waiting[successor] -= 1
@@ -205,35 +213,65 @@ class CanopusSwap(TransformationPass):
                 return steps, position, schedule.cost()
 
             if placed or saved is None:
-                saved = len(steps), list(position), schedule.copy()
+                saved = len(steps)
                 front = [circuit.qubits[k] for k in blocked]
-                pairs = np.array(front + circuit.lookahead(blocked, waiting))
-                weights = np.full(len(pairs), _LOOKAHEAD_WEIGHT / max(1, len(pairs) - len(front)))
-                weights[: len(front)] = 1 / len(front)
-            if len(steps) - saved[0] < 10 * size:
-                places = np.array(position)[pairs]
-                swap(*self._best_swap(schedule, places, len(front), weights, rng))
+                behind = circuit.lookahead(blocked, waiting)
+                weighted = [(a, b, 1 / len(front)) for a, b in front]
+                weighted += [(a, b, _LOOKAHEAD_WEIGHT / len(behind)) for a, b in behind]
+            if len(steps) - saved < 10 * size:
+                pairs = [(position[a], position[b], weight) for a, b, weight in weighted]
+                swap(*self._best_swap(schedule, pairs, len(front), distance, rng))
             else:  # the search goes round in circles: bring the closest pair together instead
-                del steps[saved[0] :]
-                position[:], schedule = saved[1], saved[2].copy()
-                a, b = min(front, key=lambda pair: distance[position[pair[0]], position[pair[1]]])
+                done, steps = steps[:saved], []
+                position[:], schedule = range(size), _Schedule(self, circuit)
+                for k, qubits in done:
+                    swap(*qubits) if k is None else place(k, qubits)
+                a, b = min(front, key=lambda pair: distance[position[pair[0]]][position[pair[1]]])
                 for p in self.coupling_map.shortest_undirected_path(position[a], position[b])[1:-1]:
                     swap(position[a], p)
             ready = blocked
 
-    def _best_swap(self, schedule, pairs, num_front, weights, rng) -> tuple[int, int]:
-        """The edge next to the front layer on which a SWAP has the lowest heuristic cost."""
-        active = set(pairs[:num_front].flat)
-        edges = [edge for edge in self._kind if not active.isdisjoint(edge)]
+    def _best_swap(self, schedule, pairs, num_front, distance, rng) -> tuple[int, int]:
+        """The edge next to the front layer on which a SWAP has the lowest heuristic cost.
+
+        ``pairs`` are the physical qubits of the gates in the front layer and behind it, with their
+        weights. This is the innermost loop, and NumPy would be slower for so few numbers.
+        """
+        partners = defaultdict(list)
+        for p, q, weight in pairs:
+            partners[p].append((q, weight))
+            partners[q].append((p, weight))
+        active = {p for pair in pairs[:num_front] for p in pair[:2]}
+        edges = [edge for edge in self._kind if edge[0] in active or edge[1] in active]
         edges = [edge for edge in edges if not schedule.is_swapped(edge)] or edges
-        p, q = np.array(edges).T[:, :, None, None]
-        after = np.where(pairs == p, q, np.where(pairs == q, p, pairs))  # [edge, pair, qubit]
-        distances = self.coupling_map.distance_matrix[after[..., 0], after[..., 1]] @ weights
-        merged = np.array([schedule.merged_swap(edge) for edge in edges])
-        delay = np.maximum(0, merged[:, 1] - max(schedule.time))
-        scores = 3 * distances + 0.5 * merged[:, 0] + self._depth_weight * delay
-        best = np.flatnonzero(scores < scores.min() + 1e-8)
-        return edges[rng.choice(best)]
+        now, scores = max(schedule.time), []
+        for edge in edges:
+            change = 0.0  # of the weighted distances
+            for p, q in (edge, edge[::-1]):
+                here, there = distance[p], distance[q]
+                for partner, weight in partners[p]:
+                    if partner != q:
+                        change += weight * (there[partner] - here[partner])
+            cost, end = schedule.merged_swap(edge)
+            scores.append(3 * change + 0.5 * cost + self._depth_weight * max(0, end - now))
+        limit = min(scores) + 1e-8
+        best = [edge for edge, score in zip(edges, scores, strict=True) if score < limit]
+        return best[rng.integers(len(best))]
+
+
+class _AnalyzedGate(Gate):
+    """Stands for a two-qubit gate in the search for a layout, with all that routing has to know."""
+
+    def __init__(self, costs: tuple, axes: frozenset[int]):
+        super().__init__("analyzed", 2, [])
+        self.costs = costs  # see CanopusSwap._analyze
+        self.axes = axes  # see _Circuit._find_axes
+
+    def __deepcopy__(self, memo=None):
+        return self
+
+    def reverse_ops(self):
+        return self
 
 
 class _Circuit:
@@ -262,6 +300,9 @@ class _Circuit:
         frames: dict[int, tuple[np.ndarray, list]] = {}  # gates so far, axes found so far
         count = 0
         for k, (node, qubits) in enumerate(zip(nodes, self.qubits, strict=True)):
+            if isinstance(node.op, _AnalyzedGate):
+                axes[k] = node.op.axes
+                continue
             if self.is_local[k] and not node.op.is_parameterized():
                 frame, found = frames.get(qubits[0], (I2, []))
                 frames[qubits[0]] = (Operator(node.op).data @ frame, found)
@@ -289,15 +330,17 @@ class _Circuit:
 
     def lookahead(self, front: list[int], waiting: list[int]) -> list[tuple[int, int]]:
         """Qubits of the two-qubit gates that follow the front layer, layer by layer."""
-        waiting, found, layer = list(waiting), [], front
+        pending: dict[int, int] = {}  # changes to ``waiting``
+        found, layer = [], front
         while layer and len(found) < _LOOKAHEAD:
-            following = []
-            for successor in (s for k in layer for s in self.successors[k]):
-                waiting[successor] -= 1
-                if waiting[successor] == 0:
-                    following.append(successor)
-            found += [self.qubits[k] for k in following if self.gates[k]]
-            layer = following
+            current, layer = list(layer), []
+            for k in current:  # grows on the way: other operations do not count as a layer
+                for successor in self.successors[k]:
+                    number = pending.get(successor, waiting[successor]) - 1
+                    pending[successor] = number
+                    if number == 0:
+                        (layer if self.gates[successor] else current).append(successor)
+            found += [self.qubits[k] for k in layer]
         return found
 
 
@@ -312,12 +355,6 @@ class _Schedule:
         # Edges whose last gate commutes with everything after it: the gate and the times at which
         # the two qubits would be free without it. The gate is None for a SWAP.
         self.open: dict[tuple[int, int], tuple[int | None, dict[int, float]]] = {}
-
-    def copy(self) -> _Schedule:
-        copy = _Schedule(self.routing, self.circuit)
-        copy.time, copy.total = list(self.time), self.total
-        copy.open = {edge: (last, dict(times)) for edge, (last, times) in self.open.items()}
-        return copy
 
     def cost(self) -> tuple[float, float]:
         """The first number decides, the second breaks ties."""
@@ -359,7 +396,7 @@ class _Schedule:
         last, times = self.open.get(edge, (None, {}))
         if last is None:
             swap = self.routing._swap_cost[kind]
-            return swap, max(self.time[p] for p in edge) + swap
+            return swap, max(self.time[edge[0]], self.time[edge[1]]) + swap
         _, gate, mirror = self.circuit.gates[last]
         return mirror[kind] - gate[kind], max(times.values()) + mirror[kind]
 
@@ -381,13 +418,14 @@ class CanopusMapping(TransformationPass):
 
     Parameters
     ----------
-    target, cost, trials, depth_driven:
+    target, cost, depth_driven:
         See :class:`CanopusSwap`.
     seed:
         Seed of the random layouts and ties; the result depends on nothing else.
-    layout_trials, iterations:
-        Number of random initial layouts, and how often each is improved. The running time is
-        proportional to ``layout_trials * iterations * trials``.
+    layout_trials, iterations, trials:
+        Number of random initial layouts, how often each is improved, and the number of routes
+        tried for the improved layout. An improvement is one route forward and one backward, so
+        that the running time is proportional to ``layout_trials * (2 * iterations + trials)``.
     """
 
     def __init__(
@@ -396,7 +434,7 @@ class CanopusMapping(TransformationPass):
         cost: Callable | None = None,
         *,
         seed: int | None = None,
-        layout_trials: int = 30,
+        layout_trials: int = 60,
         trials: int = 5,
         iterations: int = 2,
         depth_driven: bool = False,
@@ -417,36 +455,55 @@ class CanopusMapping(TransformationPass):
             raise TranspilerError(
                 f"the circuit has {dag.num_qubits()} qubits, the device {coupling_map.size()}"
             )
+        outline = self._outline(dag)
         layouts = []
         perfect = passes.VF2Layout(coupling_map, seed=self.seed, call_limit=100_000)
         perfect.run(dag)
         if perfect.property_set["layout"] is not None:  # no SWAPs needed
-            layouts.append(passes.SetLayout(perfect.property_set["layout"]))
+            layouts.append(perfect.property_set["layout"])
         if not layouts or len(self.routing._costs) > 1:  # edges may differ in cost
-            seeds = np.random.SeedSequence(self.seed).generate_state(self.layout_trials)
-            layouts += [
-                passes.SabreLayout(
-                    coupling_map,
-                    routing_pass=self.routing,
-                    seed=int(seed),
-                    max_iterations=self.iterations,
+            step = copy(self.routing)
+            step.trials = 1
+            for seed in np.random.SeedSequence(self.seed).generate_state(self.layout_trials):
+                search = passes.SabreLayout(
+                    coupling_map, routing_pass=step, seed=int(seed), max_iterations=self.iterations
                 )
-                for seed in seeds
-            ]
+                search.run(outline)
+                layouts.append(search.property_set["layout"])
 
-        circuit, routed = dag_to_circuit(dag), []
-        for layout in layouts:
-            manager = PassManager(
-                [
-                    layout,
-                    passes.FullAncillaAllocation(coupling_map),
-                    passes.EnlargeWithAncilla(),
-                    passes.ApplyLayout(),
-                    self.routing,
-                ]
-            )
-            routed.append((manager.run(circuit), manager.property_set))
-        result, properties = min(routed, key=lambda route: route[1]["canopus_cost"])
+        circuit = dag_to_circuit(outline)
+        costs = [self._route(circuit, layout)[1]["canopus_cost"] for layout in layouts]
+        result, properties = self._route(dag_to_circuit(dag), layouts[costs.index(min(costs))])
         for name in ("layout", "final_layout", "original_qubit_indices", "canopus_cost"):
             self.property_set[name] = properties[name]
         return circuit_to_dag(result)
+
+    def _route(self, circuit: QuantumCircuit, layout: Layout) -> tuple[QuantumCircuit, dict]:
+        """The circuit on the physical qubits, and the properties of the passes."""
+        manager = PassManager(
+            [
+                passes.SetLayout(layout.copy()),  # FullAncillaAllocation adds ancillas to it
+                passes.FullAncillaAllocation(self.routing.coupling_map),
+                passes.EnlargeWithAncilla(),
+                passes.ApplyLayout(),
+                self.routing,
+            ]
+        )
+        return manager.run(circuit), manager.property_set
+
+    def _outline(self, dag: DAGCircuit) -> DAGCircuit:
+        """The circuit without its single-qubit gates, and its two-qubit gates analyzed.
+
+        Routing makes the same decisions for it. Passes of Qiskit can handle it like any circuit,
+        so that the gates are analyzed once and not for every step of the search.
+        """
+        nodes = list(dag.topological_op_nodes())
+        circuit = _Circuit(dag, nodes, self.routing._analyze(nodes))
+        outline = dag.copy_empty_like()
+        for k, node in enumerate(nodes):
+            if circuit.gates[k]:
+                gate = _AnalyzedGate(circuit.gates[k], circuit.axes[k])
+                outline.apply_operation_back(gate, node.qargs)
+            elif not circuit.is_local[k]:
+                outline.apply_operation_back(node.op, node.qargs, node.cargs)
+        return outline

@@ -3,11 +3,17 @@ import pytest
 from qiskit import ClassicalRegister, QuantumCircuit, QuantumRegister
 from qiskit.circuit import Parameter
 from qiskit.circuit.library import CXGate, UGate, iSwapGate
-from qiskit.converters import circuit_to_dag
+from qiskit.converters import circuit_to_dag, dag_to_circuit
 from qiskit.primitives import StatevectorSampler
 from qiskit.quantum_info import Operator, random_unitary
 from qiskit.synthesis import synth_qft_full
-from qiskit.transpiler import CouplingMap, InstructionProperties, PassManager, Target
+from qiskit.transpiler import (
+    CouplingMap,
+    InstructionProperties,
+    Layout,
+    PassManager,
+    Target,
+)
 from qiskit.transpiler.exceptions import TranspilerError
 
 import cartanq
@@ -254,6 +260,24 @@ def test_the_search_leaves_a_loop(monkeypatch):
             mapped = map_to_target(circuit, device, seed=0, cost=CX_COST, **FAST)
         assert_fits(mapped, device)
         assert Operator.from_circuit(mapped).equiv(Operator(circuit))
+
+
+def test_the_search_sees_the_same_costs_as_the_circuit():
+    """The layout is searched for a circuit without single-qubit gates; routing must not notice."""
+    device = CouplingMap.from_grid(2, 4)
+    for seed in range(5):
+        circuit = rebase_to_canonical(random_circuit(6, 30, seed))
+        circuit.barrier(0, 1)
+        circuit.cx(1, 2)
+        circuit.measure_all()
+        mapping = CanopusMapping(device, CX_COST, seed=seed)
+        outline = dag_to_circuit(mapping._outline(circuit_to_dag(circuit)))
+        assert len(two_qubit_gates(outline)) == len(two_qubit_gates(circuit))
+        assert "u" in circuit.count_ops() and "u" not in outline.count_ops()
+        layout = Layout(dict(zip(circuit.qubits, (7, 2, 4, 0, 3, 5), strict=True)))
+        (_, expected), (_, found) = (mapping._route(c, layout) for c in (circuit, outline))
+        assert found["canopus_cost"] == expected["canopus_cost"]
+        assert list(layout.get_virtual_bits()) == circuit.qubits  # it can be used again
 
 
 def test_rejects_what_it_cannot_map():

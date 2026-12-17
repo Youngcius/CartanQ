@@ -25,7 +25,7 @@ def map_to_target(
     absorb: bool = False,
     cost: Callable | None = None,
     seed: int | None = None,
-    layout_trials: int = 30,
+    layout_trials: int = 60,
     trials: int = 5,
     iterations: int = 2,
     depth_driven: bool = False,

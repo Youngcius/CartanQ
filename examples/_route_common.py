@@ -18,13 +18,18 @@ from qiskit import QuantumCircuit
 from qiskit.circuit import Parameter
 from qiskit.circuit.library import CXGate, RZZGate, UGate, iSwapGate
 from qiskit.quantum_info import Operator
-from qiskit.transpiler import CouplingMap, InstructionProperties, Target
+from qiskit.transpiler import InstructionProperties, Target
 
 import cartanq
 from cartanq.basics import BGate, CanonicalGate, SQiSWGate
 from cartanq.synthesis import SynthesisCost
 from cartanq.transforms.mapping import absorb_swaps, map_to_target
 from cartanq.transforms.rebase import rebase_to_canonical
+from cartanq.utils import (
+    gene_chain_coupling_map,
+    gene_hhex_coupling_map,
+    gene_square_coupling_map,
+)
 
 RZZ = [RZZGate(math.pi / 6), RZZGate(math.pi / 4), RZZGate(math.pi / 2)]
 #: Two-qubit gates and their costs; ``zzphase`` and ``het`` need GULPS.
@@ -35,6 +40,11 @@ GATE_SETS = {
     "stab": ([CXGate(), iSwapGate()], [1.0, 1.0]),
     "zzphase": (RZZ, [1 / 3, 1 / 2, 1.0]),
     "het": ([*RZZ, SQiSWGate(), iSwapGate()], [1 / 3, 1 / 2, 1.0, 0.75, 1.5]),
+}
+TOPOLOGIES = {
+    "chain": gene_chain_coupling_map,
+    "hhex": gene_hhex_coupling_map,
+    "square": gene_square_coupling_map,
 }
 COUPLINGS = {"xx": cartanq.xx_coupling(1.0), "xy": cartanq.xy_coupling(1.0)}
 
@@ -47,17 +57,12 @@ def pulse_cost(coupling: str) -> Callable:
 
 
 def device(topology: str, num_qubits: int, isa: str) -> Target:
-    """A chain, or the first ``num_qubits`` qubits of the squarest grid that has so many.
+    """A device with one of the ``TOPOLOGIES`` and the gates of ``isa``.
 
     The durations of the two-qubit gates are their costs. Those of ``can`` depend on the
     parameters, which a ``Target`` cannot express: use :func:`pulse_cost`.
     """
-    if topology == "chain":
-        coupling_map = CouplingMap.from_line(num_qubits, bidirectional=False)
-    else:
-        rows = math.isqrt(num_qubits)
-        grid = CouplingMap.from_grid(rows, math.ceil(num_qubits / rows), bidirectional=False)
-        coupling_map = grid.reduce(range(num_qubits))
+    coupling_map = TOPOLOGIES[topology](num_qubits)
     a, b, c = (Parameter(name) for name in "abc")
     gates, costs = GATE_SETS.get(isa, ([CanonicalGate(a, b, c)], [None]))
     target = Target(num_qubits=num_qubits)

@@ -6,13 +6,13 @@
 
 import argparse
 
-from _route_common import COUPLINGS, GATE_SETS, compare_mappings, device, pulse_cost
+from _route_common import COUPLINGS, GATE_SETS, TOPOLOGIES, compare_mappings, device, pulse_cost
 from qiskit.synthesis import synth_qft_full
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Map a QFT circuit with SABRE and Canopus.")
     parser.add_argument("num_qubits", type=int, nargs="?", default=6)
-    parser.add_argument("-t", "--topology", choices=["chain", "square"], default="chain")
+    parser.add_argument("-t", "--topology", choices=TOPOLOGIES, default="chain")
     parser.add_argument("-i", "--isa", choices=[*GATE_SETS, "can"], default="cx", help="gate set")
     parser.add_argument(
         "-c", "--coupling", choices=list(COUPLINGS), default="xx", help="only for --isa can"
