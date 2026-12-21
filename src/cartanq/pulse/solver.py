@@ -27,8 +27,7 @@ from enum import Enum
 import numpy as np
 from scipy.optimize import brentq, minimize
 
-from ..utils.hamiltonian import canonical_hamiltonian
-from ..utils.linalg import I2, X, Z, evolution_operator
+from ..utils.linalg import I2, X, Z, canonical_hamiltonian, evolution_operator
 from ..utils.weyl import canonicalize_coordinates, weyl_coordinates
 
 __all__ = [
@@ -182,7 +181,7 @@ def _check_coefficients(coefficients) -> tuple[float, float, float]:
     if not (a + tol >= b and b + tol >= abs(c)):
         raise ValueError(
             "coupling coefficients must satisfy a >= b >= |c|; "
-            "use cartanq.normal_form to canonicalize a Hamiltonian first"
+            "use cartanq.normalize_hamiltonian to canonicalize a Hamiltonian first"
         )
     return a, b, c
 

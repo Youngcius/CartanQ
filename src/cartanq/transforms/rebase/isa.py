@@ -3,25 +3,30 @@
 Every function consolidates the circuit into two-qubit blocks and synthesizes the blocks with
 :mod:`cartanq.synthesis`. Gates on three or more qubits are unrolled first. Measurements, barriers
 and resets stay where they are. The global phase is preserved.
+
+:class:`ThreeQubitSynthesis` is the pass for gates on three qubits that are to be fitted
+numerically instead of unrolled.
 """
 
 from __future__ import annotations
 
 from collections.abc import Callable
 from functools import partial
+from itertools import combinations
 
 import numpy as np
 from qiskit import QuantumCircuit
 from qiskit.circuit import Gate, Parameter
-from qiskit.circuit.library import CXGate
+from qiskit.circuit.library import CXGate, UGate
 from qiskit.converters import circuit_to_dag
 from qiskit.dagcircuit import DAGCircuit
 from qiskit.quantum_info import Operator
-from qiskit.transpiler import PassManager, Target, TransformationPass, passes
+from qiskit.transpiler import CouplingMap, PassManager, Target, TransformationPass, passes
 from qiskit.transpiler.exceptions import TranspilerError
 
 from ...basics.gates import BGate, CanonicalGate, SQiSWGate
 from ...synthesis import (
+    three_qubit_unitary_to_circuit,
     two_qubit_unitary_to_b_circuit,
     two_qubit_unitary_to_canonical_circuit,
     two_qubit_unitary_to_circuit,
@@ -31,7 +36,7 @@ from ...synthesis import (
 )
 from ...synthesis.cost import _target_gates
 from ...synthesis.su4syn.generic import _named
-from ...utils.linalg import SWAP
+from ...utils.linalg import SWAP, u_angles
 from ...utils.weyl import canonical_decompose, canonicalize_coordinates
 
 __all__ = [
@@ -40,6 +45,7 @@ __all__ = [
     "CanonicalSynthesis",
     "SQiSWSynthesis",
     "TargetSynthesis",
+    "ThreeQubitSynthesis",
     "TwoQubitSynthesis",
     "ZZPhaseSynthesis",
     "normalize_canonical",
@@ -135,6 +141,69 @@ class TwoQubitSynthesis(_SynthesisPass):
 
     def synthesize(self, unitary):
         return two_qubit_unitary_to_circuit(unitary, self.gate_set, self.costs, self.names)
+
+
+def _connected(coupling_map: CouplingMap, qubits: list[int]) -> tuple:
+    """The pairs of three qubits, by their position, that a device connects."""
+    return tuple(
+        (a, b)
+        for a, b in combinations(range(3), 2)
+        if coupling_map.distance(qubits[a], qubits[b]) == 1
+    )
+
+
+class ThreeQubitSynthesis(TransformationPass):
+    """Replace every gate on three qubits by a circuit of two-qubit gates and ``u`` gates.
+
+    The circuits are those of :func:`~cartanq.synthesis.three_qubit_unitary_to_circuit`.
+
+    Gates with the same matrix are synthesized once. For the blocks of gates on three qubits of a
+    circuit see :func:`~cartanq.transforms.optimize.resynthesize_blocks`, which replaces a block
+    only by a cheaper circuit.
+
+    Parameters
+    ----------
+    gate_set, costs:
+        The two-qubit gates available and their costs, as for the function.
+    coupling_map:
+        The device, for a circuit on physical qubits: two-qubit gates act on connected qubits
+        only. Directions are ignored.
+    options:
+        ``tol``, ``max_gates``, ``window``, ``starts`` and ``seed`` of the function.
+    """
+
+    def __init__(
+        self,
+        gate_set: list[Gate] | None = None,
+        costs: list[float] | None = None,
+        *,
+        coupling_map: CouplingMap | None = None,
+        **options,
+    ):
+        super().__init__()
+        self.gate_set, self.costs = gate_set, costs
+        self.coupling_map, self.options = coupling_map, options
+        self._synthesized: dict[tuple, DAGCircuit] = {}
+
+    def run(self, dag: DAGCircuit) -> DAGCircuit:
+        for node in dag.op_nodes(Gate):
+            if node.num_qubits != 3:
+                continue
+            if node.op.is_parameterized():
+                raise ValueError(f"cannot synthesize gate '{node.op.name}' with unbound parameters")
+            pairs = None
+            if self.coupling_map is not None:
+                qubits = [dag.find_bit(qubit).index for qubit in node.qargs]
+                pairs = _connected(self.coupling_map, qubits)
+            unitary = Operator(node.op).reverse_qargs().data  # the first tensor factor is qargs[0]
+            key = ((unitary.round(12) + 0.0).tobytes(), pairs)
+            if key not in self._synthesized:
+                circuit = three_qubit_unitary_to_circuit(
+                    unitary, self.gate_set, self.costs, coupling_map=pairs, **self.options
+                )
+                self._synthesized[key] = circuit_to_dag(circuit)
+            dag.substitute_node_with_dag(node, self._synthesized[key])
+        return dag
 
 
 class TargetSynthesis(TransformationPass):
@@ -275,15 +344,47 @@ def _run_passes(qc: QuantumCircuit, *tasks) -> QuantumCircuit:
     return result
 
 
-def _rebase(qc: QuantumCircuit, synthesis: _SynthesisPass) -> QuantumCircuit:
-    return _run_passes(
-        qc,
+class _StableAngles(TransformationPass):
+    """Give every ``u`` gate the angles of :func:`~cartanq.utils.linalg.u_angles`.
+
+    Qiskit's ``Optimize1qGatesDecomposition`` leaves to round-off what a gate does not determine:
+    ``phi`` and ``lam`` separately where ``theta`` is 0 or π, and the sign of an angle ±π. It also
+    keeps gates that are the identity up to round-off. Two runs on circuits that differ by
+    round-off, as on some platforms two runs on the same circuit do, would then give circuits
+    that are not equal.
+    """
+
+    def run(self, dag: DAGCircuit) -> DAGCircuit:
+        for node in dag.named_nodes("u"):
+            if node.op.is_parameterized():
+                continue
+            theta, phi, lam, phase = u_angles(node.op.to_matrix())
+            if theta == 0.0 and lam == 0.0:
+                dag.remove_op_node(node)
+            elif (theta, phi, lam) != tuple(node.op.params):
+                dag.substitute_node(node, UGate(theta, phi, lam), inplace=True)
+            dag.global_phase += phase
+        return dag
+
+
+def _single_qubit_passes() -> list:
+    """Passes that merge single-qubit gates into ``u`` gates with stable angles."""
+    return [passes.Optimize1qGatesDecomposition(basis=["u"]), _StableAngles()]
+
+
+def _block_passes(synthesis: TransformationPass) -> list:
+    """The passes of a rebase: one gate per block of gates on two qubits, then its synthesis."""
+    return [
         passes.Unroll3qOrMore(),
         passes.Collect2qBlocks(),
         passes.ConsolidateBlocks(force_consolidate=True),
         synthesis,
-        passes.Optimize1qGatesDecomposition(basis=["u"]),
-    )
+        *_single_qubit_passes(),
+    ]
+
+
+def _rebase(qc: QuantumCircuit, synthesis: TransformationPass) -> QuantumCircuit:
+    return _run_passes(qc, *_block_passes(synthesis))
 
 
 def rebase_to_canonical(qc: QuantumCircuit) -> QuantumCircuit:
@@ -358,6 +459,4 @@ def normalize_canonical(qc: QuantumCircuit) -> QuantumCircuit:
     Unlike :func:`rebase_to_canonical` this does not merge gates: every two-qubit gate becomes one
     canonical gate with ``0.5 >= tx >= ty >= |tz|`` (and ``tz >= 0`` if ``tx = 0.5``).
     """
-    return _run_passes(
-        qc, CanonicalSynthesis(), passes.Optimize1qGatesDecomposition(basis=["u"])
-    )
+    return _run_passes(qc, CanonicalSynthesis(), *_single_qubit_passes())

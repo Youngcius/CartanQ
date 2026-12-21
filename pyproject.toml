@@ -9,20 +9,19 @@ description = "CartanQ: Cartan-based toolkit for quantum compilation and pulse c
 readme = "README.md"
 requires-python = ">=3.10"
 # qiskit: gates and circuits (cartanq.basics, .synthesis, .transforms); the pulse part does not import it
-dependencies = ["numpy>=1.24", "scipy>=1.10", "qiskit>=2.0"]
+dependencies = ["numpy>=1.24", "scipy>=1.11", "qiskit>=2.0"]
 
 [project.optional-dependencies]
-# rebase_to_tk2, logical_optimize and the conversions between Qiskit and TKET
+# logical_optimize and the conversions between Qiskit and TKET
 tket = ["pytket>=1.31"]
 # synthesis over custom gate sets; gulps 0.4 itself requires Qiskit 2.6 and NumPy 2
 gulps = ["gulps>=0.4.2,<0.5"]
 # the scripts examples/rebase_*.py: TK2 rebase and their summary tables
 examples = ["pytket>=1.31", "prettytable>=3"]
-# cirq-core: cirq.testing.random_unitary, the sampler of Haar-random gates of the tests and the notebook
-test = ["pytest>=7", "cirq-core>=1.0", "pytket>=1.31", "gulps>=0.4.2,<0.5"]
+test = ["pytest>=7", "pytket>=1.31", "gulps>=0.4.2,<0.5"]
 # qutip is for weylchamber (the Weyl-chamber figures of the AshN notebook), which is left out because it declares
 # numpy < 2 although it runs on NumPy 2: pip install --no-deps "weylchamber>=0.6". pylatexenc: circuit drawings
-notebook = ["matplotlib>=3.7", "nbformat>=5", "nbclient>=0.7", "ipykernel>=6", "qutip>=5", "pylatexenc>=2.10", "cirq-core>=1.0"]
+notebook = ["matplotlib>=3.7", "nbformat>=5", "nbclient>=0.7", "ipykernel>=6", "qutip>=5", "pylatexenc>=2.10"]
 
 [tool.setuptools.packages.find]
 where = ["src"]

@@ -17,7 +17,7 @@ from cartanq.synthesis.su8syn._fit import (
     linearize,
     to_circuit,
 )
-from cartanq.transforms.approximate import ThreeQubitSynthesis
+from cartanq.transforms.rebase import ThreeQubitSynthesis
 from cartanq.utils import qc2mat
 
 TOFFOLI = Operator(CCXGate()).reverse_qargs().data
@@ -108,7 +108,7 @@ def test_template_of_pairs():
         three_qubit_unitary_to_circuit(TOFFOLI, template=[*CYCLE, (0, 1)], starts=3)
     best = three_qubit_unitary_to_circuit(TOFFOLI, template=[*CYCLE, (0, 1)], starts=3, tol=None)
     assert pairs(best) == [*CYCLE, (0, 1)]
-    assert 0.05 < cartanq.infidelity(qc2mat(best), TOFFOLI) < 0.2
+    assert 0.05 < cartanq.utils.infidelity(qc2mat(best), TOFFOLI) < 0.2
     with pytest.raises(ValueError, match="pass a circuit"):
         three_qubit_unitary_to_circuit(TOFFOLI, [CXGate(), RZZGate(1.0)], template=CYCLE)
 

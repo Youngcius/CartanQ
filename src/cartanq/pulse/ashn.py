@@ -13,8 +13,15 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from ..utils.hamiltonian import NormalForm, canonical_hamiltonian, normal_form
-from ..utils.linalg import SWAP, evolution_operator, infidelity, local_hamiltonian
+from ..utils.linalg import (
+    SWAP,
+    NormalForm,
+    canonical_hamiltonian,
+    evolution_operator,
+    infidelity,
+    local_hamiltonian,
+    normalize_hamiltonian,
+)
 from ..utils.weyl import _as_coordinates, _decompose_near, canonical_decompose, weyl_coordinates
 from .solver import (
     DEFAULT_MAX_DRIVE_ANGLE,
@@ -169,7 +176,7 @@ class AshN:
         if coupling.shape == (3,):
             coupling = canonical_hamiltonian(*(float(v) for v in coupling.real))
         self.coupling: np.ndarray = np.array(coupling, dtype=complex)
-        self.normal_form: NormalForm = normal_form(self.coupling)
+        self.normal_form: NormalForm = normalize_hamiltonian(self.coupling)
         if self.normal_form.a <= 1e-14 * max(1.0, np.abs(self.coupling).max()):
             raise ValueError("the Hamiltonian has no two-qubit coupling term")
 
@@ -244,7 +251,7 @@ class AshN:
         mirror_threshold:
             Threshold used by ``mirror="auto"``.
         polish, max_drive_angle:
-            Passed to :func:`cartanq.solve_pulse`.
+            Passed to :func:`cartanq.pulse.solve_pulse`.
 
         Raises
         ------

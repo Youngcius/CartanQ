@@ -1,49 +1,51 @@
-import cirq
 import numpy as np
 import pytest
+from scipy.linalg import det
 
 import cartanq
-from cartanq.utils.linalg import SWAP, determinant
+from conftest import round_off
+from cartanq.utils.linalg import SWAP, random_unitary
 from cartanq.utils.weyl import _decompose_near
 
 PI = np.pi
 
 
-def random_local():
-    return np.kron(cirq.testing.random_unitary(2), cirq.testing.random_unitary(2))
+def random_local(rng):
+    return np.kron(random_unitary(2, rng), random_unitary(2, rng))
 
 
-def test_decomposition_reconstructs_random_unitaries():
+def test_decomposition_reconstructs_random_unitaries(rng):
     for _ in range(500):
-        u = cirq.testing.random_unitary(4)
+        u = random_unitary(4, rng)
         kak = cartanq.canonical_decompose(u)
         assert np.allclose(kak.unitary(), u, atol=1e-12)
         assert cartanq.in_weyl_chamber(kak.coordinates, atol=1e-11)
         assert np.isclose(abs(kak.global_phase), 1.0)
         for factor in (kak.a1, kak.a2, kak.b1, kak.b2):
             assert np.allclose(factor.conj().T @ factor, np.eye(2), atol=1e-12)
-            assert np.isclose(determinant(factor), 1.0)
+            assert np.isclose(det(factor), 1.0)
 
 
-@pytest.mark.parametrize(
-    "coordinates",
-    [
-        (0.0, 0.0, 0.0),
-        (PI / 4, 0.0, 0.0),
-        (PI / 4, PI / 4, 0.0),
-        (PI / 4, PI / 4, PI / 4),
-        (PI / 8, PI / 8, PI / 8),
-        (PI / 4, PI / 8, 0.0),
-        (0.3, 0.3, -0.3),
-        (0.3, 0.2, -0.2),
-        (0.5, 0.2, 0.0),
-        (0.3, 0.2, -0.1),
-    ],
-)
-def test_decomposition_on_walls_edges_and_corners(coordinates):
+#: Corners, edges and walls of the Weyl chamber, and one point inside.
+BOUNDARY = [
+    (0.0, 0.0, 0.0),
+    (PI / 4, 0.0, 0.0),
+    (PI / 4, PI / 4, 0.0),
+    (PI / 4, PI / 4, PI / 4),
+    (PI / 8, PI / 8, PI / 8),
+    (PI / 4, PI / 8, 0.0),
+    (0.3, 0.3, -0.3),
+    (0.3, 0.2, -0.2),
+    (0.5, 0.2, 0.0),
+    (0.3, 0.2, -0.1),
+]
+
+
+@pytest.mark.parametrize("coordinates", BOUNDARY)
+def test_decomposition_on_walls_edges_and_corners(coordinates, rng):
     """Degenerate spectra are the hard case for the eigen-decomposition."""
     for _ in range(5):
-        u = random_local() @ cartanq.canonical_unitary(*coordinates) @ random_local()
+        u = random_local(rng) @ cartanq.canonical_unitary(*coordinates) @ random_local(rng)
         kak = cartanq.canonical_decompose(u)
         assert np.allclose(kak.unitary(), u, atol=1e-12)
         assert np.allclose(kak.coordinates, coordinates, atol=1e-12)
@@ -52,7 +54,7 @@ def test_decomposition_on_walls_edges_and_corners(coordinates):
 
 def test_local_gates_have_zero_coordinates(rng):
     for _ in range(20):
-        u = np.exp(1j * rng.uniform(0, 6)) * random_local()
+        u = np.exp(1j * rng.uniform(0, 6)) * random_local(rng)
         kak = cartanq.canonical_decompose(u)
         assert np.allclose(kak.coordinates, 0.0, atol=1e-12)
         assert np.allclose(kak.unitary(), u, atol=1e-12)
@@ -60,13 +62,13 @@ def test_local_gates_have_zero_coordinates(rng):
 
 def test_coordinates_are_invariant_under_local_gates(rng):
     for _ in range(50):
-        u = cirq.testing.random_unitary(4)
-        v = random_local() @ u @ random_local() * np.exp(1j * rng.uniform(0, 6))
+        u = random_unitary(4, rng)
+        v = random_local(rng) @ u @ random_local(rng) * np.exp(1j * rng.uniform(0, 6))
         assert np.allclose(cartanq.weyl_coordinates(u), cartanq.weyl_coordinates(v), atol=1e-11)
 
 
-def test_weyl_coordinates_is_vectorized_and_consistent():
-    batch = np.array([cirq.testing.random_unitary(4) for _ in range(40)]).reshape(8, 5, 4, 4)
+def test_weyl_coordinates_is_vectorized_and_consistent(rng):
+    batch = np.array([random_unitary(4, rng) for _ in range(40)]).reshape(8, 5, 4, 4)
     coordinates = cartanq.weyl_coordinates(batch)
     assert coordinates.shape == (8, 5, 3)
     for index in np.ndindex(8, 5):
@@ -104,9 +106,9 @@ def test_decompose_near_follows_the_reference_across_the_mirror_face():
     assert np.allclose(near.unitary(), gate, atol=1e-12)
 
 
-def test_mirror_coordinates_describe_swap_times_gate():
+def test_mirror_coordinates_describe_swap_times_gate(rng):
     for _ in range(100):
-        coordinates = cartanq.weyl_coordinates(cirq.testing.random_unitary(4))
+        coordinates = cartanq.weyl_coordinates(random_unitary(4, rng))
         mirrored = cartanq.mirror_coordinates(*coordinates)
         assert cartanq.in_weyl_chamber(mirrored)
         expected = cartanq.weyl_coordinates(SWAP @ cartanq.canonical_unitary(*coordinates))
@@ -166,3 +168,27 @@ def test_invalid_inputs_are_rejected():
         cartanq.canonical_decompose(2 * np.eye(4))
     with pytest.raises(ValueError):
         cartanq.weyl_coordinates(np.eye(3))
+
+
+@pytest.mark.parametrize("coordinates", [*BOUNDARY, (0.3, 0.0, 0.0), (PI / 4, 0.3, 0.1), (0.4, 0.4, 0.1)])
+def test_round_off_does_not_change_the_decomposition(coordinates, rng):
+    """A gate on the boundary has many decompositions; which one is returned must not be up to noise."""
+    bare = cartanq.canonical_unitary(*coordinates)
+    for gate in (bare, SWAP @ bare, *(random_local(rng) @ bare @ random_local(rng) for _ in range(3))):
+        expected = cartanq.canonical_decompose(gate)
+        for _ in range(10):
+            kak = cartanq.canonical_decompose(round_off(gate, rng))
+            assert np.allclose(kak.coordinates, expected.coordinates, rtol=0, atol=1e-12)
+            for name in ("a1", "a2", "b1", "b2"):
+                assert np.allclose(getattr(kak, name), getattr(expected, name), rtol=0, atol=1e-9)
+
+
+def test_coordinates_on_the_boundary_are_exact(rng):
+    """Round-off does not leave a gate next to the wall that it is on."""
+    for coordinates in BOUNDARY[:-1]:
+        gate = round_off(random_local(rng) @ cartanq.canonical_unitary(*coordinates) @ random_local(rng), rng)
+        x, y, z = cartanq.canonical_decompose(gate).coordinates
+        for value, expected in zip((x, y, z), coordinates):
+            assert value == expected if expected in (0.0, PI / 4) else abs(value - expected) < 1e-12
+        assert (x == y) == (coordinates[0] == coordinates[1])
+        assert (y == abs(z)) == (coordinates[1] == abs(coordinates[2]))

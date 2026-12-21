@@ -39,11 +39,11 @@ def rng() -> np.random.Generator:
     return np.random.default_rng(20251106)
 
 
-@pytest.fixture(autouse=True)
-def _seed_numpy_global_state() -> None:
-    """Make ``cirq.testing.random_unitary`` and ``random_special_unitary`` reproducible.
+def round_off(matrix: np.ndarray, rng: np.random.Generator) -> np.ndarray:
+    """The matrix as another platform or library version may compute it.
 
-    Called without ``random_state`` they draw from NumPy's global legacy generator, which is
-    reseeded here before every test, so that no test depends on the order of the others.
+    Every entry is off by a few units in the last place and the zeros are no longer exact. What
+    the package returns for a gate must not depend on that.
     """
-    np.random.seed(20251106)
+    noise = rng.normal(size=(3, *matrix.shape))
+    return matrix * (1 + 4e-16 * noise[0]) + 1e-16 * (noise[1] + 1j * noise[2])

@@ -22,8 +22,8 @@ from cartanq.synthesis import SynthesisCost
 from cartanq.transforms.mapping import (
     CanopusMapping,
     CanopusSwap,
+    _model,
     absorb_swaps,
-    canopus,
     map_to_target,
 )
 from cartanq.transforms.rebase import rebase_to_canonical, rebase_to_sqisw
@@ -309,7 +309,7 @@ def test_the_search_leaves_a_loop(monkeypatch):
         # The heuristic insists on one edge, which would swap the same two qubits for ever.
         (CanopusSwap, "_best_swap", (0, 1)),
         # All edges next to the front layer have just been swapped.
-        (canopus._Schedule, "is_swapped", True),
+        (_model._Schedule, "is_swapped", True),
     ):
         with monkeypatch.context() as patch:
             patch.setattr(owner, name, lambda self, *_, value=value: value)
@@ -372,8 +372,8 @@ def test_commuting_blocks_are_found_through_single_qubit_gates():
     def axes(circuit):
         dag = circuit_to_dag(circuit)
         nodes = list(dag.topological_op_nodes())
-        gates = CanopusSwap(CouplingMap.from_line(3), CX_COST)._analyze(nodes)
-        return [a for a, gate in zip(canopus._Circuit(dag, nodes, gates).axes, gates) if gate]
+        gates = CanopusSwap(CouplingMap.from_line(3), CX_COST)._costs.analyze(nodes)
+        return [a for a, gate in zip(_model._Circuit(dag, nodes, gates).axes, gates) if gate]
 
     for local, commute in (("z", True), ("x", True), ("s", True), ("h", False), ("sx", False)):
         circuit = QuantumCircuit(3)
@@ -382,3 +382,19 @@ def test_commuting_blocks_are_found_through_single_qubit_gates():
         circuit.cp(0.5, 1, 2)
         first, second = axes(circuit)
         assert first.isdisjoint(second) is not commute, local
+
+
+def test_round_off_does_not_change_the_result():
+    """The same circuit and seed give equal circuits also where the arithmetic rounds differently."""
+    circuit, device = random_circuit(6, 30, 3), CouplingMap.from_grid(2, 3)
+    rng = np.random.default_rng(0)
+    options = METHODS["canopus"] | FAST
+    expected = map_to_target(circuit, device, seed=5, **options)
+    assert "swap" not in expected.count_ops() and len(expected.data) > 40
+    for _ in range(3):
+        other = QuantumCircuit(6, global_phase=circuit.global_phase)
+        for instruction in circuit.data:
+            matrix = Operator(instruction.operation).data
+            matrix = matrix * (1 + 4e-16 * rng.normal(size=matrix.shape))
+            other.unitary(matrix, instruction.qubits)
+        assert map_to_target(other, device, seed=5, **options) == expected

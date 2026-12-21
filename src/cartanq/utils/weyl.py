@@ -19,8 +19,9 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 import numpy as np
+import scipy.linalg
 
-from .linalg import PAULI_PAIRS, PAULIS, canonical_unitary, determinant, kron_factor
+from .linalg import PAULI_PAIRS, PAULIS, canonical_unitary, kron_factor, to_su2
 
 __all__ = [
     "KAKDecomposition",
@@ -46,6 +47,11 @@ _MAGIC_SIGNS = np.array(
 )
 # Fixed mixing angles used to diagonalize symmetric unitaries deterministically.
 _MIXING_ANGLES = np.random.default_rng(251106746).uniform(0, np.pi, size=24)
+# A gate on a wall of the Weyl chamber has many decompositions, and round-off in the gate must
+# not choose among them. Coordinates closer than _WALL to a wall are put on it, and branch cuts
+# are kept _CUT away from the values that gates such as CX, iSWAP and SWAP take.
+_WALL = 1e-13
+_CUT = 1e-9
 
 
 @dataclass(frozen=True)
@@ -115,8 +121,17 @@ class _Frame:
 
     def to_weyl_chamber(self, atol: float) -> None:
         v = self.v
-        for axis in range(3):
-            self.shift(axis, int(np.round(v[axis] / _HALF_PI)))
+        for axis in range(3):  # into (-π/4, π/4]; round-off does not decide where ±π/4 goes
+            self.shift(axis, int(np.ceil(v[axis] / _HALF_PI - 0.5 - _WALL)))
+            if v[axis] > _QUARTER_PI - _WALL:
+                v[axis] = _QUARTER_PI
+            elif abs(v[axis]) < _WALL:
+                v[axis] = 0.0
+        for i, j in ((0, 1), (0, 2), (1, 2)):
+            if abs(abs(v[i]) - abs(v[j])) < _WALL:
+                v[j] = float(np.copysign(abs(v[i]), v[j]))
+        # The coordinates on a wall are now exactly equal or zero, and the comparisons below
+        # give the same answers whatever the round-off of the input.
         for i, j in ((0, 1), (1, 2), (0, 1)):
             if abs(v[i]) < abs(v[j]):
                 self.swap(i, j)
@@ -128,10 +143,8 @@ class _Frame:
             self.mirror()
 
     def finalize(self, unitary: np.ndarray) -> KAKDecomposition:
-        l1, l2, r1, r2 = (
-            m / np.sqrt(determinant(m)) for m in (self.l1, self.l2, self.r1, self.r2)
-        )
-        x, y, z = self.v
+        l1, l2, r1, r2 = (to_su2(m) for m in (self.l1, self.l2, self.r1, self.r2))
+        x, y, z = (c + 0.0 for c in self.v)  # no negative zeros
         product = np.kron(l1, l2) @ canonical_unitary(x, y, z) @ np.kron(r1, r2)
         phase = np.vdot(product, unitary)
         return KAKDecomposition(complex(phase / abs(phase)), l1, l2, (x, y, z), r1, r2)
@@ -146,6 +159,33 @@ def _check_unitary(unitary: np.ndarray) -> np.ndarray:
     return u
 
 
+def _angle(z):
+    """``numpy.angle`` with values in ``(-π + _CUT, π + _CUT]``.
+
+    The angle of a negative real number is π whatever the sign of the round-off in its
+    imaginary part.
+    """
+    angle = np.angle(z)
+    return np.where(angle <= -np.pi + _CUT, angle + 2 * np.pi, angle)
+
+
+def _canonical_basis(vectors: np.ndarray) -> np.ndarray:
+    """Orthonormal basis of the space spanned by orthonormal columns, a function of the space alone.
+
+    One after the other, the basis vectors are the normalized projections of a standard basis
+    vector onto what is left of the space: the one with the longest projection, or the first
+    of them if several are equally long.
+    """
+    projector = vectors @ vectors.T
+    basis = np.empty_like(vectors)
+    for k in range(vectors.shape[1]):
+        lengths = np.sqrt(np.clip(np.diag(projector), 0.0, None))
+        pivot = int(np.argmax(lengths > lengths.max() - 1e-6))
+        basis[:, k] = projector[:, pivot] / lengths[pivot]
+        projector = projector - np.outer(basis[:, k], basis[:, k])
+    return basis
+
+
 def _diagonalize_symmetric_unitary(s: np.ndarray) -> np.ndarray:
     """Return ``p`` in SO(4) such that ``p.T @ s @ p`` is diagonal.
 
@@ -153,6 +193,11 @@ def _diagonalize_symmetric_unitary(s: np.ndarray) -> np.ndarray:
     symmetric matrices, so a generic real combination of them has the same
     eigenvectors. A few fixed combinations are tried to dodge accidental
     degeneracies of a particular one.
+
+    Eigenvectors are defined up to a sign, and those of a repeated eigenvalue up to a rotation
+    of its eigenspace. The eigenspaces are therefore ordered by the phase of their eigenvalues
+    and each is given the basis of :func:`_canonical_basis`, which makes ``p`` a function of
+    ``s`` that is stable against round-off.
     """
     best_p, best_off = None, np.inf
     for angle in _MIXING_ANGLES:
@@ -166,18 +211,30 @@ def _diagonalize_symmetric_unitary(s: np.ndarray) -> np.ndarray:
             break
     if best_off > 1e-8:
         raise np.linalg.LinAlgError("failed to diagonalize the symmetric unitary")
-    if determinant(best_p) < 0:
-        best_p[:, 0] *= -1
-    return best_p
+    phases = _angle(np.einsum("ji,jk,ki->i", best_p, s, best_p))
+    order = np.argsort(phases)
+    phases, best_p = phases[order], best_p[:, order]
+    # A gap of 4 _WALL between phases is a distance of _WALL between the coordinates and a wall.
+    bounds = [0, *(k for k in range(1, 4) if phases[k] - phases[k - 1] > 4 * _WALL), 4]
+    if len(bounds) == 5:  # no repeated eigenvalue: _canonical_basis for the four columns at once
+        size = np.abs(best_p)
+        pivots = np.argmax(size > size.max(axis=0) - 1e-6, axis=0)
+        p = best_p * np.sign(best_p[pivots, np.arange(4)])
+    else:
+        p = np.hstack([_canonical_basis(best_p[:, a:b]) for a, b in zip(bounds, bounds[1:])])
+    if scipy.linalg.det(p) < 0:
+        p[:, 0] *= -1
+    return p
 
 
 def _raw_frame(u: np.ndarray) -> _Frame:
     """KAK decomposition with a coordinate that is not yet in the Weyl chamber."""
-    su = u / determinant(u) ** 0.25
+    det = scipy.linalg.det(u)
+    su = u / (abs(det) ** 0.25 * np.exp(0.25j * _angle(det)))
     um = _MAGIC_DAG @ su @ _MAGIC
     s = um.T @ um
     p = _diagonalize_symmetric_unitary(s)
-    theta = np.angle(np.einsum("ji,jk,ki->i", p, s, p)) / 2
+    theta = _angle(np.einsum("ji,jk,ki->i", p, s, p)) / 2
     if np.cos(theta.sum()) < 0:  # keep det(exp(i theta)) = +1
         theta[0] += np.pi
     o1 = (um @ p) * np.exp(-1j * theta)  # real orthogonal up to round-off
@@ -202,6 +259,14 @@ def canonical_decompose(unitary: np.ndarray, *, atol: float = 1e-12) -> KAKDecom
     KAKDecomposition
         Factors such that ``U = phase * (a1 ⊗ a2) Can(x, y, z) (b1 ⊗ b2)`` with
         ``(x, y, z)`` in the Weyl chamber.
+
+    Notes
+    -----
+    The single-qubit factors are not unique: a gate inside the chamber has a few decompositions
+    and a gate on its boundary, such as CX, iSWAP or SWAP, a continuous family. Which one is
+    returned is a matter of fixed conventions and not of round-off in ``unitary``, so that
+    matrices that differ by round-off get factors that differ by round-off. For this,
+    coordinates closer than 1e-13 to a wall of the chamber are put on the wall.
     """
     u = _check_unitary(unitary)
     frame = _raw_frame(u)
@@ -226,7 +291,7 @@ def _decompose_near(
     reference = np.asarray(reference, dtype=float)
     direct = np.abs(np.array([x, y, z]) - reference).max()
     mirrored = np.abs(np.array([_HALF_PI - x, y, -z]) - reference).max()
-    if mirrored < direct:
+    if mirrored < direct - atol:  # equally close: the canonical one
         frame.mirror()
     return frame.finalize(u)
 
@@ -266,7 +331,7 @@ def weyl_coordinates(unitary: np.ndarray, *, atol: float = 1e-12) -> np.ndarray:
     u = np.asarray(unitary, dtype=complex)
     if u.shape[-2:] != (4, 4):
         raise ValueError(f"expected matrices of shape (..., 4, 4), got {u.shape}")
-    det = determinant(u)
+    det = scipy.linalg.det(u)
     su = u / (det ** 0.25)[..., None, None]
     um = _MAGIC_DAG @ su @ _MAGIC
     s = np.swapaxes(um, -1, -2) @ um

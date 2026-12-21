@@ -19,10 +19,10 @@ from qiskit.circuit import Gate
 from qiskit.circuit.library import UnitaryGate
 from qiskit.dagcircuit import DAGCircuit
 from qiskit.quantum_info import Operator
-from qiskit.transpiler import TransformationPass, passes
+from qiskit.transpiler import TransformationPass
 
 from ...utils.linalg import I2
-from ..rebase.isa import _run_passes
+from ..rebase.isa import _run_passes, _single_qubit_passes
 
 __all__ = ["MergeLocals", "merge_locals"]
 
@@ -165,4 +165,4 @@ def merge_locals(qc: QuantumCircuit) -> QuantumCircuit:
     :func:`~cartanq.transforms.rebase.rebase_to_canonical`, whose single-qubit gates around a
     canonical gate are one choice out of many.
     """
-    return _run_passes(qc, MergeLocals(), passes.Optimize1qGatesDecomposition(basis=["u"]))
+    return _run_passes(qc, MergeLocals(), *_single_qubit_passes())

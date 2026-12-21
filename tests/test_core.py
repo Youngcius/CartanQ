@@ -2,14 +2,14 @@
 
 import doctest
 
-import cirq
 import numpy as np
 import pytest
+from scipy.linalg import det
 
 import cartanq
 import cartanq.pulse.ashn
-from cartanq import Subscheme
-from cartanq.utils.linalg import I2, SWAP, X, Z, determinant, local_hamiltonian
+from cartanq.pulse import Subscheme
+from cartanq.utils.linalg import I2, SWAP, X, Z, local_hamiltonian, random_unitary
 
 import gates_ref
 from test_gates import MATRICES
@@ -19,7 +19,7 @@ PI = np.pi
 
 def random_coupling(rng) -> np.ndarray:
     """A generic two-qubit Hamiltonian: two-body, single-qubit and identity terms."""
-    return cartanq.random_hermitian(4, rng) * rng.uniform(0.2, 3.0)
+    return cartanq.utils.random_hermitian(4, rng) * rng.uniform(0.2, 3.0)
 
 
 def assert_valid(pulse: cartanq.AshNPulse, atol: float = 1e-9) -> None:
@@ -30,7 +30,7 @@ def assert_valid(pulse: cartanq.AshNPulse, atol: float = 1e-9) -> None:
     for gate in (pulse.a1, pulse.a2, pulse.b1, pulse.b2):
         assert gate.shape == (2, 2)
         assert np.allclose(gate.conj().T @ gate, I2, atol=1e-11)
-        assert np.isclose(determinant(gate), 1.0)
+        assert np.isclose(det(gate), 1.0)
     for drive in (pulse.h1, pulse.h2):
         assert drive.shape == (2, 2)
         assert np.allclose(drive, drive.conj().T, atol=1e-12)
@@ -69,8 +69,8 @@ def test_random_couplings_and_haar_random_targets(rng):
     subschemes = set()
     for _ in range(250):
         coupling = random_coupling(rng)
-        target = cirq.testing.random_unitary(4)
-        pulse = cartanq.implement(target, coupling)
+        target = random_unitary(4, rng)
+        pulse = cartanq.pulse.implement(target, coupling)
         assert_valid(pulse)
         subschemes.add(pulse.subscheme)
         assert pulse.tau == pytest.approx(cartanq.AshN(coupling).duration(target), rel=1e-10)
@@ -80,8 +80,8 @@ def test_random_couplings_and_haar_random_targets(rng):
 def test_targets_with_arbitrary_global_phase_and_local_dressing(rng):
     scheme = cartanq.AshN(cartanq.xy_coupling(1.0))
     for name in ["CNOT", "SWAP", "B", "QFT"]:
-        left = np.kron(cirq.testing.random_unitary(2), cirq.testing.random_unitary(2))
-        right = np.kron(cirq.testing.random_unitary(2), cirq.testing.random_unitary(2))
+        left = np.kron(random_unitary(2, rng), random_unitary(2, rng))
+        right = np.kron(random_unitary(2, rng), random_unitary(2, rng))
         target = np.exp(1j * rng.uniform(0, 6)) * left @ MATRICES[name] @ right
         pulse = scheme.implement(target)
         assert_valid(pulse)
@@ -95,7 +95,7 @@ def test_targets_with_arbitrary_global_phase_and_local_dressing(rng):
 
 def test_local_and_identity_targets_need_no_interaction(rng):
     scheme = cartanq.AshN(random_coupling(rng))
-    for target in [np.eye(4), np.kron(cirq.testing.random_unitary(2), cirq.testing.random_unitary(2))]:
+    for target in [np.eye(4), np.kron(random_unitary(2, rng), random_unitary(2, rng))]:
         pulse = scheme.implement(target)
         assert pulse.tau == 0.0
         assert_valid(pulse)
@@ -157,16 +157,16 @@ def test_drives_cancel_the_local_terms_of_the_coupling(rng):
     assert np.allclose(pulse.hamiltonian(), expected, atol=1e-11)
     assert np.allclose(pulse.hamiltonian(), coupling + local_hamiltonian(pulse.h1, pulse.h2))
     # Without drives the coupling's own local terms would spoil the gate.
-    assert np.allclose(cartanq.normal_form(pulse.hamiltonian()).coefficients, nf.coefficients, atol=1e-11)
+    assert np.allclose(cartanq.normalize_hamiltonian(pulse.hamiltonian()).coefficients, nf.coefficients, atol=1e-11)
 
 
 def test_pulse_is_independent_of_the_local_frame_of_the_coupling(rng):
     base = cartanq.canonical_hamiltonian(1.0, 0.6, 0.25)
     reference = cartanq.AshN(base).implement(gates_ref.QFT2)
     for _ in range(5):
-        frame = np.kron(cirq.testing.random_unitary(2), cirq.testing.random_unitary(2))
+        frame = np.kron(random_unitary(2, rng), random_unitary(2, rng))
         coupling = frame @ base @ frame.conj().T + local_hamiltonian(
-            cartanq.random_hermitian(2, rng), cartanq.random_hermitian(2, rng)
+            cartanq.utils.random_hermitian(2, rng), cartanq.utils.random_hermitian(2, rng)
         )
         pulse = cartanq.AshN(coupling).implement(gates_ref.QFT2)
         assert_valid(pulse)
@@ -200,7 +200,7 @@ def test_no_shorter_pulse_exists_within_the_ansatz(rng):
     def distance(parameters, tau):
         o1, o2, d = parameters
         h = coupling + local_hamiltonian((o1 + o2) * X + d * Z, (o1 - o2) * X + d * Z)
-        realized = cartanq.weyl_coordinates(cartanq.evolution_operator(h, tau))
+        realized = cartanq.weyl_coordinates(cartanq.utils.evolution_operator(h, tau))
         return np.abs(realized - np.array(pulse.coordinates)).max()
 
     exact = [pulse.omega1, pulse.omega2, pulse.delta]
@@ -217,10 +217,10 @@ def test_no_shorter_pulse_exists_within_the_ansatz(rng):
 # ---------------------------------------------------------------------------
 
 
-def test_mirroring_implements_swap_times_target():
+def test_mirroring_implements_swap_times_target(rng):
     scheme = cartanq.AshN(cartanq.xy_coupling(1.0))
     for _ in range(20):
-        target = cirq.testing.random_unitary(4)
+        target = random_unitary(4, rng)
         pulse = scheme.implement(target, mirror=True)
         assert pulse.mirrored
         assert np.allclose(pulse.target, SWAP @ target)
@@ -257,7 +257,7 @@ def test_automatic_mirroring_uses_the_l1_threshold():
         cartanq.canonical_unitary(PI / 8, 0, 0), mirror="auto", mirror_threshold=0.5
     )
     assert custom.mirrored
-    assert cartanq.DEFAULT_MIRROR_THRESHOLD == pytest.approx(0.3)
+    assert cartanq.pulse.DEFAULT_MIRROR_THRESHOLD == pytest.approx(0.3)
     with pytest.raises(ValueError):
         scheme.implement(gates_ref.CNOT, mirror="sometimes")
 
@@ -266,7 +266,7 @@ def test_singular_targets_raise_and_are_resolved_by_mirroring():
     """For a != b the wall x = y is a control singularity of the EA subschemes."""
     scheme = cartanq.AshN((1.0, 0.5, 0.5))
     target = cartanq.canonical_unitary(PI / 8, PI / 8, 0.0)
-    with pytest.raises(cartanq.SingularTargetError):
+    with pytest.raises(cartanq.pulse.SingularTargetError):
         scheme.implement(target)
     for mode in (True, "auto"):
         pulse = scheme.implement(target, mirror=mode)
@@ -275,7 +275,7 @@ def test_singular_targets_raise_and_are_resolved_by_mirroring():
         assert (abs(pulse.omega1) + abs(pulse.omega2) + abs(pulse.delta)) * pulse.tau < 6.0
     # A regular target is left alone by "auto".
     assert not scheme.implement(gates_ref.CNOT, mirror="auto").mirrored
-    assert issubclass(cartanq.SingularTargetError, RuntimeError)
+    assert issubclass(cartanq.pulse.SingularTargetError, RuntimeError)
 
 
 def test_max_drive_angle_is_forwarded():
@@ -285,9 +285,9 @@ def test_max_drive_angle_is_forwarded():
     assert_valid(strong)
     angle = (abs(strong.omega1) + abs(strong.omega2) + abs(strong.delta)) * strong.tau
     assert angle > 10.0
-    with pytest.raises(cartanq.SingularTargetError):
+    with pytest.raises(cartanq.pulse.SingularTargetError):
         scheme.implement(target, max_drive_angle=10.0)
-    with pytest.raises(cartanq.SingularTargetError):
+    with pytest.raises(cartanq.pulse.SingularTargetError):
         scheme.solve(target, max_drive_angle=10.0)
     assert scheme.implement(target, mirror="auto", max_drive_angle=10.0).mirrored
 
@@ -315,22 +315,22 @@ def test_constructor_rejects_hamiltonians_without_coupling():
         cartanq.AshN(np.triu(np.ones((4, 4))))
 
 
-def test_duration_accepts_unitaries_coordinates_and_batches():
+def test_duration_accepts_unitaries_coordinates_and_batches(rng):
     scheme = cartanq.AshN(cartanq.xy_coupling(1.0))
     assert scheme.duration(gates_ref.CNOT) == pytest.approx(PI / 2)
     assert scheme.duration((PI / 4, 0, 0)) == pytest.approx(PI / 2)
-    batch = np.array([cirq.testing.random_unitary(4) for _ in range(6)])
+    batch = np.array([random_unitary(4, rng) for _ in range(6)])
     durations = scheme.duration(batch)
     assert durations.shape == (6,)
     assert durations[3] == pytest.approx(scheme.implement(batch[3]).tau)
     assert np.allclose(scheme.duration(cartanq.weyl_coordinates(batch)), durations)
 
 
-def test_subscheme_accepts_unitaries_coordinates_and_batches():
+def test_subscheme_accepts_unitaries_coordinates_and_batches(rng):
     scheme = cartanq.AshN(cartanq.xy_coupling(1.0))
     assert scheme.subscheme(gates_ref.CNOT) is Subscheme.ND
     assert scheme.subscheme(gates_ref.WEYL_COORDINATES["SWAP"]) is Subscheme.EA_MINUS
-    batch = np.array([cirq.testing.random_unitary(4) for _ in range(8)])
+    batch = np.array([random_unitary(4, rng) for _ in range(8)])
     labels = scheme.subscheme(batch)
     assert labels.shape == (8,)
     for unitary, label in zip(batch, labels):
@@ -339,10 +339,10 @@ def test_subscheme_accepts_unitaries_coordinates_and_batches():
 
 def test_solve_returns_canonical_frame_parameters(rng):
     scheme = cartanq.AshN(random_coupling(rng))
-    target = cirq.testing.random_unitary(4)
+    target = random_unitary(4, rng)
     from_unitary = scheme.solve(target)
     from_coordinates = scheme.solve(cartanq.weyl_coordinates(target))
-    assert isinstance(from_unitary, cartanq.PulseParameters)
+    assert isinstance(from_unitary, cartanq.pulse.PulseParameters)
     assert from_unitary.tau == pytest.approx(from_coordinates.tau)
     assert from_unitary.coefficients == pytest.approx(scheme.coefficients)
     pulse = scheme.implement(target)

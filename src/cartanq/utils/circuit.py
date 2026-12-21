@@ -105,9 +105,9 @@ def circuit_cost(
                 f"gate '{gate.operation.name}' acts on {len(gate.qubits)} qubits: unroll it first"
             )
     if absorb_swaps:
-        from ..transforms.mapping import merge
+        from ..transforms.optimize import commuting
 
-        circuit = merge.absorb_swaps(circuit)
+        circuit = commuting.absorb_swaps(circuit)
         gates = [i for i in circuit.data if isinstance(i.operation, Gate) and len(i.qubits) == 2]
     if not gates:
         return 0.0, 0.0

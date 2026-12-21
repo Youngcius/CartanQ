@@ -1,4 +1,3 @@
-import cirq
 import numpy as np
 import pytest
 from qiskit import QuantumCircuit, QuantumRegister
@@ -11,7 +10,7 @@ import gates_ref
 from cartanq.basics import BGate, CanonicalGate, SQiSWGate
 from cartanq.synthesis import SynthesisCost, two_qubit_unitary_to_sqisw_circuit
 from cartanq.utils import circuit_cost, qc2mat, qiskit_to_tket, tket_to_qiskit
-from cartanq.utils.linalg import X, Y, Z
+from cartanq.utils.linalg import X, Y, Z, random_unitary
 
 
 def test_first_tensor_factor_is_qubit_0():
@@ -28,20 +27,20 @@ def test_control_is_the_first_factor():
     assert np.allclose(qc2mat(qc), gates_ref.CNOT)
 
 
-def test_inverts_the_synthesis():
-    unitary = cirq.testing.random_unitary(4)
+def test_inverts_the_synthesis(rng):
+    unitary = random_unitary(4, rng)
     assert np.allclose(qc2mat(two_qubit_unitary_to_sqisw_circuit(unitary)), unitary, atol=1e-12)
 
 
-def test_order_of_gates():
-    u, v = cirq.testing.random_unitary(4), cirq.testing.random_unitary(4)
+def test_order_of_gates(rng):
+    u, v = random_unitary(4, rng), random_unitary(4, rng)
     qc = QuantumCircuit(2)
     for matrix in (u, v):
         qc.append(UnitaryGate(matrix), [1, 0])  # Qiskit: the first factor is the last qubit
     assert np.allclose(qc2mat(qc), v @ u)
 
 
-def test_conversion_to_tket_and_back():
+def test_conversion_to_tket_and_back(rng):
     pytket = pytest.importorskip("pytket")
     a, b = QuantumRegister(1, "a"), QuantumRegister(3, "b")
     qc = QuantumCircuit(b, a, global_phase=0.7)
@@ -52,7 +51,7 @@ def test_conversion_to_tket_and_back():
     qc.append(SQiSWGate(), [1, 2])
     qc.append(BGate(), [3, 0])
     qc.ccx(0, 1, 3)
-    qc.append(UnitaryGate(cirq.testing.random_unitary(4)), [2, 0])  # passed as a matrix
+    qc.append(UnitaryGate(random_unitary(4, rng)), [2, 0])  # passed as a matrix
     qc.rccx(3, 1, 0)  # expanded by its definition
     circuit = qiskit_to_tket(qc)
     assert np.allclose(circuit.get_unitary(), qc2mat(qc), atol=1e-10)

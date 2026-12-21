@@ -83,8 +83,8 @@ class CliffordSynthesis(TransformationPass):
             if abs(angle - k * np.pi / 2) > 1e-8:
                 raise ValueError(
                     f"RZ({angle:.6g}) is not a Clifford gate. The single-qubit gates must be "
-                    "Clifford one by one, as in the output of rebase_to_tk2; rebase_to_canonical "
-                    "does not guarantee it."
+                    "Clifford one by one, as in the output of rebase_to_canonical for a Clifford "
+                    "circuit."
                 )
             dag.global_phase -= k * np.pi / 4  # RZ(kπ/2) = exp(-i kπ/4) diag(1, i^k)
             if k % 4:
@@ -112,7 +112,8 @@ def synthesize_clifford_circuit(qc: QuantumCircuit, isa: str = "cx") -> QuantumC
     qc:
         A circuit whose canonical gates are Can(0.5, 0, 0), Can(0.5, 0.5, 0) or Can(0.5, 0.5, 0.5)
         and whose single-qubit gates are all Clifford, such as the output of
-        :func:`~cartanq.transforms.rebase.rebase_to_tk2` for a Clifford circuit.
+        :func:`~cartanq.transforms.rebase.rebase_to_canonical` for a Clifford circuit, or of
+        :func:`~cartanq.transforms.optimize.logical_optimize` with ``synthesize_tk2=True``.
     isa:
         ``"cx"`` for CX only, or ``"stab"`` to use both CX and iSWAP. The single-qubit gates are
         ``sx``, ``s``, ``sdg`` and ``z``.

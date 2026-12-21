@@ -6,6 +6,10 @@ with it. Two gates that share one qubit commute only if both are, up to single-q
 rotations ``exp(-iθ P⊗Q)`` with the same axis on the shared qubit (arXiv:2511.04608).
 Single-qubit gates do not stand in the way, they only turn these axes.
 
+:class:`AbsorbSwaps` merges only where one of the two gates is a SWAP. These are the merges that
+routing counts on, see :mod:`cartanq.transforms.mapping`: what routing costs is then apart from
+what merging other gates saves.
+
 No gate leaves its pair of qubits, so that a routed circuit stays routed. The reasons are in
 ``docs/canonical_optimization.md``.
 """
@@ -25,9 +29,9 @@ from qiskit.transpiler import TransformationPass, passes
 
 from ...utils.linalg import I2, SWAP, X
 from ...utils.weyl import KAKDecomposition, canonical_decompose
-from ..rebase.isa import CanonicalSynthesis, _run_passes
+from ..rebase.isa import CanonicalSynthesis, _run_passes, _single_qubit_passes
 
-__all__ = ["MergeCommuting", "merge_commuting"]
+__all__ = ["AbsorbSwaps", "MergeCommuting", "absorb_swaps", "merge_commuting"]
 
 _ATOL = 1e-12
 
@@ -71,6 +75,19 @@ class _Block:
         return _Block(self.qargs, matrix @ self.matrix)
 
 
+def _rotations_commute(
+    axis: np.ndarray, sine: float, other_axis: np.ndarray, other_sine: float
+) -> bool:
+    """Whether two rotations ``exp(-iθ P⊗Q)`` that share one qubit commute.
+
+    ``axis`` and ``other_axis`` are their axes on that qubit, ``sine`` and ``other_sine`` the sines
+    of their angles: the commutator of the gates is that of the axes times the two sines. Routing
+    tells by the same rule which SWAPs will merge.
+    """
+    commutator = np.abs(axis @ other_axis - other_axis @ axis).max()
+    return abs(sine * other_sine) * commutator <= _ATOL
+
+
 def _exchange(first: _Block, second: _Block) -> tuple[_Block, _Block] | None:
     """Blocks on the same qubits as ``second`` and ``first``, in this order, with the same product.
 
@@ -83,9 +100,8 @@ def _exchange(first: _Block, second: _Block) -> tuple[_Block, _Block] | None:
     other_axis, other_local = second.rotation(shared)
     # The axis of the second rotation in front of the first block's single-qubit gates
     other_axis = local.conj().T @ other_axis @ local
-    commutator = np.abs(axis @ other_axis - other_axis @ axis).max()
-    sines = np.sin(first.kak.coordinates[0]) * np.sin(second.kak.coordinates[0])
-    if abs(sines) * commutator > _ATOL:
+    sine, other_sine = np.sin(first.kak.coordinates[0]), np.sin(second.kak.coordinates[0])
+    if not _rotations_commute(axis, sine, other_axis, other_sine):
         return None
     undo = (other_local @ local).conj().T
     return second.dressed(shared, undo, local), first.dressed(shared, other_local)
@@ -201,6 +217,25 @@ class MergeCommuting(TransformationPass):
         return _merge(dag, swaps_only=False)
 
 
+class AbsorbSwaps(TransformationPass):
+    """Merge neighboring two-qubit gates on the same pair, and SWAPs also past commuting gates.
+
+    This is :class:`MergeCommuting` without the merges of two gates that are not neighbors and of
+    which neither is a SWAP. All two-qubit gates become ``UnitaryGate`` s that contain the
+    single-qubit gates behind them; a synthesis pass such as
+    :class:`~cartanq.transforms.rebase.CanonicalSynthesis` has to follow. Nothing moves past other
+    operations, e.g. barriers, measurements and larger gates.
+    """
+
+    def run(self, dag: DAGCircuit) -> DAGCircuit:
+        return _merge(dag, swaps_only=True)
+
+
+def _merging_passes(merge: TransformationPass) -> list:
+    """A merging pass and the passes that turn its result into canonical and ``u`` gates."""
+    return [merge, CanonicalSynthesis(), *_single_qubit_passes()]
+
+
 def merge_commuting(qc: QuantumCircuit) -> QuantumCircuit:
     """Merge the two-qubit gates of a circuit that are, or can become, neighbors on the same pair.
 
@@ -208,14 +243,19 @@ def merge_commuting(qc: QuantumCircuit) -> QuantumCircuit:
     qubits and is the same unitary, global phase included. Besides what
     :func:`~cartanq.transforms.rebase.rebase_to_canonical` merges, two gates on the same pair are
     merged if the gates between them commute with them, see :class:`MergeCommuting`. This includes
-    what :func:`~cartanq.transforms.mapping.absorb_swaps` does with the SWAPs of a routed circuit.
+    what :func:`absorb_swaps` does with the SWAPs of a routed circuit.
     The summed cost of the gates does not grow if the cost of a product is at most that of its
     factors, as for the duration of time-optimal pulses; the longest path may grow a little.
     """
-    return _run_passes(
-        qc,
-        passes.Unroll3qOrMore(),
-        MergeCommuting(),
-        CanonicalSynthesis(),
-        passes.Optimize1qGatesDecomposition(basis=["u"]),
-    )
+    return _run_passes(qc, passes.Unroll3qOrMore(), *_merging_passes(MergeCommuting()))
+
+
+def absorb_swaps(qc: QuantumCircuit) -> QuantumCircuit:
+    """Merge the SWAPs of a circuit, e.g. a routed one, into its other two-qubit gates.
+
+    The result has canonical gates in the Weyl chamber and ``u`` gates, acts on the same pairs of
+    qubits and is the same unitary, global phase included. Besides what
+    :func:`~cartanq.transforms.rebase.rebase_to_canonical` merges, a SWAP and another gate on the
+    same pair are merged if all gates between them commute with the latter.
+    """
+    return _run_passes(qc, passes.Unroll3qOrMore(), *_merging_passes(AbsorbSwaps()))

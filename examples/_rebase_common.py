@@ -7,23 +7,25 @@ coupling. Needs pytket (for TK2) and prettytable: ``pip install -e ".[examples]"
 
 from __future__ import annotations
 
+from functools import partial
+
 import numpy as np
 from prettytable import PrettyTable
 from qiskit import QuantumCircuit
 
 import cartanq
+from cartanq.transforms.optimize import logical_optimize
 from cartanq.transforms.rebase import (
     rebase_to_b,
     rebase_to_canonical,
     rebase_to_sqisw,
-    rebase_to_tk2,
     rebase_to_zzphase,
 )
 from cartanq.utils import circuit_cost, equal_up_to_global_phase, qc2mat
 
 REBASES = {
     "Canonical": rebase_to_canonical,
-    "TK2 (TKET)": rebase_to_tk2,
+    "TK2 (TKET)": partial(logical_optimize, synthesize_tk2=True),
     "√iSWAP": rebase_to_sqisw,
     "B": rebase_to_b,
     "ZZPhase": rebase_to_zzphase,

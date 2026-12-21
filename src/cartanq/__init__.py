@@ -1,61 +1,58 @@
 """CartanQ: a Cartan-based toolkit for quantum compilation and pulse control.
 
-So far it provides the AshN scheme, time-optimal pulse control for arbitrary
-two-qubit gates: an implementation of the gate scheme of Algorithm 1 in
+Up to single-qubit gates, a two-qubit gate is a point ``(x, y, z)`` of the Weyl chamber (its KAK
+decomposition) and a two-qubit coupling Hamiltonian a normal form ``a XX + b YY + c ZZ``. The
+parts of the package build on these two decompositions:
 
-    Z. Yang, D. Ding, Q. Ye, C. Huang, J. Chen and Y. Xie,
-    "Reconfigurable Quantum Instruction Set Computers for High Performance
-    Attainable on Hardware", arXiv:2511.06746.
+* :mod:`cartanq.pulse`: the AshN scheme, time-optimal pulses for any two-qubit gate under any
+  coupling Hamiltonian (Algorithm 1 of arXiv:2511.06746), and its solver;
+* :mod:`cartanq.basics`: two-qubit gates as Qiskit gates;
+* :mod:`cartanq.synthesis`: unitaries on two or three qubits as circuits over given two-qubit
+  gates, and what a gate costs in them;
+* :mod:`cartanq.transforms`: whole circuits: rebase to another gate set, qubit mapping (Canopus,
+  arXiv:2511.04608), merging of gates, resynthesis of gates on three qubits;
+* :mod:`cartanq.utils`: linear algebra, helpers for circuits, coupling maps of common devices.
 
-Given any two-qubit coupling Hamiltonian ``H`` and any target ``U`` in SU(4),
-the scheme finds constant local drives ``H1, H2`` and the shortest possible
-interaction time ``tau`` such that ``exp(-i tau (H + H1 + H2))`` equals ``U``
-up to single-qubit gates.
-
-Quick start::
+What all parts share is at the top level: the decompositions of gates and Hamiltonians, the
+common couplings, and :class:`AshN`, whose durations are the cost of a gate on a device::
 
     import cartanq
     from qiskit.circuit.library import CXGate
 
+    cartanq.weyl_coordinates(CXGate().to_matrix())      # [π/4, 0, 0]
     scheme = cartanq.AshN(cartanq.xy_coupling(g=1.0))
-    pulse = scheme.implement(CXGate())       # any 4x4 unitary
+    pulse = scheme.implement(CXGate())                  # any 4x4 unitary
     pulse.tau, pulse.omega1, pulse.omega2, pulse.delta, pulse.subscheme
-    pulse.unitary()        # equals the CNOT
+    pulse.unitary()                                     # equals the CNOT
 
-The subpackages ``cartanq.basics`` (gates), ``cartanq.synthesis`` (two-qubit unitaries to circuits)
-and ``cartanq.transforms`` (rebase of whole circuits) need Qiskit and are loaded on first use.
+The gates of :mod:`cartanq.basics` are at the top level as well, ``cartanq.CanonicalGate``,
+``cartanq.SQiSWGate`` and ``cartanq.BGate``, and so is every function of
+:mod:`cartanq.synthesis` and :mod:`cartanq.transforms` that takes a matrix or a circuit::
+
+    circuit = cartanq.rebase_to_canonical(circuit)
+    circuit = cartanq.merge_locals(cartanq.merge_commuting(circuit))
+    cartanq.two_qubit_unitary_to_cx_circuit(unitary)
+
+The passes behind these functions, e.g. ``MergeLocals``, are in the subpackages of
+:mod:`cartanq.transforms`, the solver of the AshN scheme is in :mod:`cartanq.pulse`, and the
+helpers are in :mod:`cartanq.utils`. ``basics``, ``synthesis`` and ``transforms`` need Qiskit and
+are loaded on first use, as are their names at the top level, so that ``import cartanq`` loads
+NumPy and SciPy only.
 """
 
 from importlib import import_module
 from typing import TYPE_CHECKING
 
-from .pulse.ashn import DEFAULT_MIRROR_THRESHOLD, AshN, AshNPulse, implement
-from .utils.hamiltonian import (
+from . import pulse, utils
+from .pulse.ashn import AshN, AshNPulse
+from .utils.linalg import (
     NormalForm,
     canonical_hamiltonian,
-    normal_form,
+    canonical_unitary,
+    normalize_hamiltonian,
     xx_coupling,
     xxz_coupling,
     xy_coupling,
-)
-from .utils.linalg import (
-    canonical_unitary,
-    equal_up_to_global_phase,
-    evolution_operator,
-    infidelity,
-    random_hermitian,
-)
-from .pulse.solver import (
-    DEFAULT_MAX_DRIVE_ANGLE,
-    EASolution,
-    PulseParameters,
-    SingularTargetError,
-    Subscheme,
-    ea_lhs,
-    ea_rhs,
-    gate_duration,
-    select_subscheme,
-    solve_pulse,
 )
 from .utils.weyl import (
     KAKDecomposition,
@@ -66,53 +63,142 @@ from .utils.weyl import (
     weyl_coordinates,
 )
 
-if TYPE_CHECKING:  # lets editors resolve the lazily loaded subpackages
+if TYPE_CHECKING:  # lets editors resolve what is loaded lazily
     from . import basics, synthesis, transforms
+    from .basics import BGate, CanonicalGate, SQiSWGate
+    from .synthesis import (
+        SynthesisCost,
+        three_qubit_unitary_to_circuit,
+        two_qubit_unitary_to_b_circuit,
+        two_qubit_unitary_to_canonical_circuit,
+        two_qubit_unitary_to_circuit,
+        two_qubit_unitary_to_cx_circuit,
+        two_qubit_unitary_to_sqisw_circuit,
+        two_qubit_unitary_to_zzphase_circuit,
+    )
+    from .transforms.mapping import map_to_target
+    from .transforms.optimize import (
+        absorb_swaps,
+        logical_optimize,
+        merge_commuting,
+        merge_locals,
+        resynthesize_blocks,
+    )
+    from .transforms.rebase import (
+        normalize_canonical,
+        rebase_to_b,
+        rebase_to_canonical,
+        rebase_to_custom,
+        rebase_to_cx,
+        rebase_to_sqisw,
+        rebase_to_target,
+        rebase_to_zzphase,
+        synthesize_clifford_circuit,
+    )
 
 __version__ = "0.1.0"
 
 __all__ = [
-    "DEFAULT_MAX_DRIVE_ANGLE",
-    "DEFAULT_MIRROR_THRESHOLD",
-    "AshN",
-    "AshNPulse",
-    "EASolution",
+    # subpackages
+    "basics",
+    "pulse",
+    "synthesis",
+    "transforms",
+    "utils",
+    # two-qubit gates: KAK decomposition and Weyl chamber
     "KAKDecomposition",
-    "NormalForm",
-    "PulseParameters",
-    "SingularTargetError",
-    "Subscheme",
     "canonical_decompose",
     "canonical_unitary",
-    "canonical_hamiltonian",
     "canonicalize_coordinates",
-    "ea_lhs",
-    "ea_rhs",
-    "equal_up_to_global_phase",
-    "evolution_operator",
-    "gate_duration",
-    "select_subscheme",
-    "implement",
     "in_weyl_chamber",
-    "infidelity",
     "mirror_coordinates",
-    "normal_form",
-    "random_hermitian",
-    "solve_pulse",
     "weyl_coordinates",
+    # two-qubit Hamiltonians: normal form and common couplings
+    "NormalForm",
+    "canonical_hamiltonian",
+    "normalize_hamiltonian",
     "xx_coupling",
     "xxz_coupling",
     "xy_coupling",
+    # the AshN scheme; its solver is in cartanq.pulse
+    "AshN",
+    "AshNPulse",
+    # what follows needs Qiskit and is loaded on first use
+    # two-qubit gates as Qiskit gates, from cartanq.basics
+    "BGate",
+    "CanonicalGate",
+    "SQiSWGate",
+    # unitaries as circuits and the cost of a gate, from cartanq.synthesis
+    "SynthesisCost",
+    "three_qubit_unitary_to_circuit",
+    "two_qubit_unitary_to_b_circuit",
+    "two_qubit_unitary_to_canonical_circuit",
+    "two_qubit_unitary_to_circuit",
+    "two_qubit_unitary_to_cx_circuit",
+    "two_qubit_unitary_to_sqisw_circuit",
+    "two_qubit_unitary_to_zzphase_circuit",
+    # another gate set for a circuit, from cartanq.transforms.rebase
+    "normalize_canonical",
+    "rebase_to_b",
+    "rebase_to_canonical",
+    "rebase_to_custom",
+    "rebase_to_cx",
+    "rebase_to_sqisw",
+    "rebase_to_target",
+    "rebase_to_zzphase",
+    "synthesize_clifford_circuit",
+    # qubit mapping, from cartanq.transforms.mapping
+    "map_to_target",
+    # optimization of a circuit, from cartanq.transforms.optimize
+    "absorb_swaps",
+    "logical_optimize",
+    "merge_commuting",
+    "merge_locals",
+    "resynthesize_blocks",
 ]
 
 _LAZY_SUBPACKAGES = ("basics", "synthesis", "transforms")
+#: Names that the top level takes from a lazily loaded subpackage: the gates, and the functions
+#: that take a matrix or a circuit. The passes stay in the subpackages of ``transforms``.
+_LAZY_NAMES = {
+    "BGate": "basics",
+    "CanonicalGate": "basics",
+    "SQiSWGate": "basics",
+    "SynthesisCost": "synthesis",
+    "three_qubit_unitary_to_circuit": "synthesis",
+    "two_qubit_unitary_to_b_circuit": "synthesis",
+    "two_qubit_unitary_to_canonical_circuit": "synthesis",
+    "two_qubit_unitary_to_circuit": "synthesis",
+    "two_qubit_unitary_to_cx_circuit": "synthesis",
+    "two_qubit_unitary_to_sqisw_circuit": "synthesis",
+    "two_qubit_unitary_to_zzphase_circuit": "synthesis",
+    "normalize_canonical": "transforms.rebase",
+    "rebase_to_b": "transforms.rebase",
+    "rebase_to_canonical": "transforms.rebase",
+    "rebase_to_custom": "transforms.rebase",
+    "rebase_to_cx": "transforms.rebase",
+    "rebase_to_sqisw": "transforms.rebase",
+    "rebase_to_target": "transforms.rebase",
+    "rebase_to_zzphase": "transforms.rebase",
+    "synthesize_clifford_circuit": "transforms.rebase",
+    "map_to_target": "transforms.mapping",
+    "absorb_swaps": "transforms.optimize",
+    "logical_optimize": "transforms.optimize",
+    "merge_commuting": "transforms.optimize",
+    "merge_locals": "transforms.optimize",
+    "resynthesize_blocks": "transforms.optimize",
+}
 
 
 def __getattr__(name: str):
     if name in _LAZY_SUBPACKAGES:
         return import_module(f"{__name__}.{name}")
+    if name in _LAZY_NAMES:
+        value = getattr(import_module(f"{__name__}.{_LAZY_NAMES[name]}"), name)
+        globals()[name] = value  # an ordinary attribute from now on
+        return value
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 
 def __dir__():
-    return sorted({*globals(), *_LAZY_SUBPACKAGES})
+    return [*__all__, "__version__"]

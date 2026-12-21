@@ -1,6 +1,5 @@
 import sys
 
-import cirq
 import numpy as np
 import pytest
 from qiskit.circuit.library import CXGate, CZGate, RZZGate, SwapGate, UnitaryGate, iSwapGate
@@ -15,6 +14,7 @@ from cartanq.synthesis import (
     two_qubit_unitary_to_sqisw_circuit,
     two_qubit_unitary_to_zzphase_circuit,
 )
+from cartanq.utils.linalg import random_unitary
 
 Q = np.pi / 4
 RZZ_SET = [RZZGate(np.pi / 6), RZZGate(np.pi / 4), RZZGate(np.pi / 2)]
@@ -29,8 +29,8 @@ CLOSED_FORMS = {
 }
 
 
-def dressed(coordinates):
-    a1, a2, b1, b2 = (cirq.testing.random_unitary(2) for _ in range(4))
+def dressed(coordinates, rng):
+    a1, a2, b1, b2 = (random_unitary(2, rng) for _ in range(4))
     return np.kron(a1, a2) @ cartanq.canonical_unitary(*coordinates) @ np.kron(b1, b2)
 
 
@@ -43,7 +43,8 @@ def grid(steps=12):
 
 @pytest.fixture(scope="module")
 def targets():
-    return [cirq.testing.random_unitary(4) for _ in range(40)] + [dressed(v) for v in grid(4)]
+    rng = np.random.default_rng(20251106)
+    return [random_unitary(4, rng) for _ in range(40)] + [dressed(v, rng) for v in grid(4)]
 
 
 def spent(circuit, cost):
@@ -81,12 +82,12 @@ def test_matches_the_synthesized_circuits_with_gulps(targets):
 
 
 @pytest.mark.parametrize("name", CLOSED_FORMS)
-def test_closed_forms_match_gulps(name):
+def test_closed_forms_match_gulps(name, rng):
     decomposition = pytest.importorskip("gulps.decomposition")
     gate_set, costs = CLOSED_FORMS[name]
     gates = [UnitaryGate(gate.to_matrix()) for gate in gate_set]
     points = np.concatenate(
-        [grid(), [cartanq.weyl_coordinates(cirq.testing.random_unitary(4)) for _ in range(200)]]
+        [grid(), [cartanq.weyl_coordinates(random_unitary(4, rng)) for _ in range(200)]]
     )
     unitaries = [cartanq.canonical_unitary(*v) for v in points]
     expected = [cost for cost, _ in decomposition.GulpsDecomposer(gates, costs).select(unitaries)]

@@ -12,16 +12,14 @@ from qiskit import QuantumCircuit
 from qiskit.circuit import Gate
 from qiskit.circuit.library import UGate
 from qiskit.quantum_info import Operator
-from qiskit.synthesis import OneQubitEulerDecomposer
 
-from ...utils.linalg import I2, PAULIS, SWAP
+from ...utils.linalg import I2, PAULIS, SWAP, u_angles
 from ...utils.weyl import KAKDecomposition, _decompose_near
 
 Layer = tuple[np.ndarray, np.ndarray]
 #: A two-qubit gate and the circuit qubits it acts on.
 PlacedGate = tuple[Gate, tuple[int, int]]
 
-_euler = OneQubitEulerDecomposer(basis="U")
 _REFINED = 1e-14  # entrywise error at which refine() is satisfied
 _LOCAL_PAULIS = np.array([np.kron(p, I2) for p in PAULIS] + [np.kron(I2, p) for p in PAULIS])
 
@@ -69,8 +67,8 @@ def layered_circuit(
             if np.allclose(u, u[0, 0] * I2, rtol=0, atol=1e-12):  # no gate needed
                 phase += np.angle(u[0, 0])
                 continue
-            theta, phi, lam, euler_phase = _euler.angles_and_phase(u)
-            phase += euler_phase
+            theta, phi, lam, gate_phase = u_angles(u)
+            phase += gate_phase
             circuit.append(UGate(theta, phi, lam), [qubit])
     circuit.global_phase = phase + np.angle(np.vdot(product, unitary))
     return circuit

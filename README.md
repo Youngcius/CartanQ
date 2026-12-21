@@ -31,8 +31,8 @@ not consulted.
 ```bash
 pip install -e .                  # numpy, scipy and qiskit
 pip install -e ".[tket,gulps]"    # + TKET and GULPS, for the functions that use them
-pip install -e ".[test]"          # + pytest, cirq-core, TKET and GULPS
-pip install -e ".[notebook]"      # + cirq-core, matplotlib, QuTiP, pylatexenc and Jupyter execution for the examples
+pip install -e ".[test]"          # + pytest, TKET and GULPS
+pip install -e ".[notebook]"      # + matplotlib, QuTiP, pylatexenc and Jupyter execution for the examples
 pip install --no-deps "weylchamber>=0.6"   # for the AshN notebook, see below
 ```
 
@@ -40,10 +40,8 @@ Python ≥ 3.10. The package itself runs on NumPy 1.24+ and 2.x and on Qiskit 2.
 gate sets, requires Qiskit 2.6 and NumPy 2. The AshN notebook draws its Weyl-chamber figures with
 [`weylchamber`](https://github.com/qucontrol/weylchamber), which declares NumPy < 2 but runs on NumPy 2; install it
 with `--no-deps` as above.
-Haar-random gates in the tests and the notebooks come from `cirq.testing.random_unitary`; the
-package itself does not import Cirq. Qiskit is needed by `cartanq.basics`,
-`cartanq.synthesis` and `cartanq.transforms`. `import cartanq` alone does not load it; these subpackages are
-loaded on first use, e.g. by `cartanq.synthesis.two_qubit_unitary_to_b_circuit(U)`.
+Qiskit is needed by `cartanq.basics`, `cartanq.synthesis` and `cartanq.transforms`. `import cartanq` alone does not load it; these subpackages are
+loaded on first use, e.g. by `cartanq.two_qubit_unitary_to_b_circuit(U)`.
 
 ## Quick start
 
@@ -70,31 +68,36 @@ Any Hermitian 4×4 matrix works as a coupling, including single-qubit terms, whi
 cancel:
 
 ```python
-import cirq
-
-H = cartanq.random_hermitian(4, 1)                   # second argument: seed or numpy Generator
-U = cirq.testing.random_unitary(4, random_state=2)   # Haar-random target
-pulse = cartanq.implement(U, H)
-pulse.infidelity()                  # < 1e-14
+H = cartanq.utils.random_hermitian(4, 1)   # second argument: seed or numpy Generator
+U = cartanq.utils.random_unitary(4, 2)     # Haar-random target
+pulse = cartanq.pulse.implement(U, H)      # the same as cartanq.AshN(H).implement(U)
+pulse.infidelity()                         # < 1e-14
 ```
 
 ## What is in the package
+
+The top level has what all parts share: the KAK decomposition and the Weyl chamber (`canonical_decompose`,
+`weyl_coordinates`, `mirror_coordinates`, `canonical_unitary`, ...), the normal form of coupling Hamiltonians
+(`normalize_hamiltonian`, `xy_coupling`, ...) and `AshN`. The gates of `cartanq.basics` are there as well
+(`cartanq.CanonicalGate`, `cartanq.SQiSWGate`, `cartanq.BGate`), and so is every function of `cartanq.synthesis`
+and `cartanq.transforms` that takes a matrix or a circuit, e.g. `cartanq.rebase_to_canonical`,
+`cartanq.merge_locals` and `cartanq.two_qubit_unitary_to_cx_circuit`; these need Qiskit and are loaded on first
+use. The passes behind the functions (`MergeLocals`, `CanopusMapping`, ...), the solver of the AshN scheme and the
+helpers of `cartanq.utils` are in the subpackages:
 
 | Module | Contents |
 |---|---|
 | `cartanq.pulse.ashn` | `AshN` (the scheme for one device coupling), `AshNPulse` (the result), `implement` |
 | `cartanq.pulse.solver` | `solve_pulse`, `gate_duration`, `select_subscheme`: lines 3–32 of Algorithm 1 in the canonical frame |
 | `cartanq.utils.weyl` | KAK decomposition `canonical_decompose`, `weyl_coordinates`, `mirror_coordinates` |
-| `cartanq.utils.hamiltonian` | `normal_form` of a coupling Hamiltonian, `xy_coupling`, `xx_coupling`, `xxz_coupling` |
-| `cartanq.utils.linalg` | Pauli matrices, `canonical_unitary`, random Hermitian matrices, fidelity helpers |
+| `cartanq.utils.linalg` | Pauli matrices, `canonical_unitary`; `normalize_hamiltonian` for the normal form of a coupling Hamiltonian, `xy_coupling`, `xx_coupling`, `xxz_coupling`; Haar-random `random_unitary` and `random_special_unitary`, random Hermitian matrices; fidelity helpers |
 | `cartanq.utils.circuit` | `qc2mat`: the matrix of a Qiskit circuit in the qubit order of this package; `circuit_cost`: the cost of a circuit, in total and along its longest path; `qiskit_to_tket`, `tket_to_qiskit` |
 | `cartanq.utils.topology` | `gene_{chain,hhex,square,all2all}_coupling_map(size)`: Qiskit coupling maps of common devices with any number of qubits |
 | `cartanq.basics.gates` | Qiskit gates `CanonicalGate`, `SQiSWGate`, `BGate`. `CanonicalGate(tx, ty, tz)` takes Weyl coordinates in units of π/2; `CanonicalGate.from_weyl(x, y, z)` takes them in radians, like the rest of the package |
 | `cartanq.synthesis` | `two_qubit_unitary_to_{cx,sqisw,b,canonical,zzphase}_circuit`: a 4×4 unitary as a Qiskit circuit over one family of two-qubit gates; `two_qubit_unitary_to_circuit`: over any set of them, with GULPS; `three_qubit_unitary_to_circuit`: an 8×8 unitary over any two-qubit gates, by search and numerical fit; `SynthesisCost`: what a two-qubit gate costs, without the synthesis |
-| `cartanq.transforms.rebase` | `rebase_to_{canonical,cx,sqisw,b,zzphase,custom,tk2}` for whole circuits, `rebase_to_target`: to the gates that a Qiskit `Target` has on each pair of qubits, `normalize_canonical`, `synthesize_clifford_circuit`, `logical_optimize` |
+| `cartanq.transforms.rebase` | `rebase_to_{canonical,cx,sqisw,b,zzphase,custom}` for whole circuits, `rebase_to_target`: to the gates that a Qiskit `Target` has on each pair of qubits, `normalize_canonical`, `synthesize_clifford_circuit`; the pass `ThreeQubitSynthesis`: every gate on three qubits of a circuit through `three_qubit_unitary_to_circuit` |
 | `cartanq.transforms.mapping` | `map_to_target`: maps a circuit onto a Qiskit `Target`; the passes `CanopusMapping` and `CanopusSwap` (arXiv:2511.04608), the counterparts of Qiskit's `SabreLayout` and `SabreSwap`; `absorb_swaps`: merges the SWAPs of any routed circuit into its gates |
-| `cartanq.transforms.optimize` | `merge_commuting`: one canonical gate for the gates on the same pair of qubits, also past gates that commute; `merge_locals`: fewer single-qubit gates, by moving them through the two-qubit gates that let them pass; the passes `MergeCommuting` and `MergeLocals` |
-| `cartanq.transforms.approximate` | the pass `ThreeQubitSynthesis`: every gate on three qubits of a circuit through `three_qubit_unitary_to_circuit` |
+| `cartanq.transforms.optimize` | `merge_commuting`: one canonical gate for the gates on the same pair of qubits, also past gates that commute; `merge_locals`: fewer single-qubit gates, by moving them through the two-qubit gates that let them pass; `resynthesize_blocks`: blocks of gates on three qubits replaced by cheaper circuits on the same pairs of qubits; the passes `MergeCommuting`, `MergeLocals` and `ResynthesizeBlocks`; `logical_optimize`: TKET's optimization of a whole circuit before routing, to CX or, with `synthesize_tk2=True`, to canonical (TK2) gates |
 
 Useful calls beyond `implement`:
 
@@ -110,8 +113,7 @@ scheme.implement(U, mirror="auto")       # mirror only near-identity or singular
 
 ```python
 from qiskit import QuantumCircuit
-from cartanq.synthesis import two_qubit_unitary_to_sqisw_circuit
-from cartanq.transforms.rebase import rebase_to_canonical, rebase_to_sqisw
+from cartanq import rebase_to_canonical, rebase_to_sqisw, two_qubit_unitary_to_sqisw_circuit
 
 two_qubit_unitary_to_sqisw_circuit(U)    # at most three √iSWAP gates, two if x ≥ y + |z|
 
@@ -128,7 +130,7 @@ or an array of them, and `cartanq.utils.circuit_cost` adds it up over the two-qu
 
 ```python
 from qiskit.circuit.library import CXGate, iSwapGate
-from cartanq.synthesis import SynthesisCost
+from cartanq import SynthesisCost
 from cartanq.utils import circuit_cost
 
 cost = SynthesisCost([CXGate(), iSwapGate()], [1.0, 1.5])
@@ -215,8 +217,7 @@ targets described above.
 ```python
 from qiskit.synthesis import synth_qft_full
 from qiskit.transpiler import CouplingMap, Target
-from cartanq.transforms.mapping import absorb_swaps, map_to_target
-from cartanq.transforms.rebase import rebase_to_target
+from cartanq import absorb_swaps, map_to_target, rebase_to_target
 
 circuit = synth_qft_full(6, do_swaps=False)
 target = Target.from_configuration(["u", "cx"], coupling_map=CouplingMap.from_line(6))
@@ -313,7 +314,7 @@ python experiments/bench_canopus_quantum.py --show    # compares results/canopus
 Two passes work on any circuit, before or after routing: no gate leaves its pair of qubits.
 
 ```python
-from cartanq.transforms.optimize import merge_commuting, merge_locals
+from cartanq import merge_commuting, merge_locals
 
 merged = merge_commuting(circuit)   # canonical gates in the Weyl chamber and u gates, as rebase_to_canonical
 final = merge_locals(merged)        # the same two-qubit gates, fewer u gates
@@ -335,6 +336,8 @@ gate are one choice out of many, and chooses them such that they cancel their ne
 
 The theory, all twelve benchmark circuits, the comparison with the passes of Qiskit and the question whether to
 merge before or after routing are in [`docs/canonical_optimization.md`](docs/canonical_optimization.md) (in Chinese).
+A third optimization of this kind, `resynthesize_blocks`, is described under
+[Blocks of a circuit](#blocks-of-a-circuit).
 
 ## Three-qubit synthesis
 
@@ -346,8 +349,8 @@ parameters; by default a free `CanonicalGate`, the SU(4) instruction set of arXi
 from qiskit.circuit import Parameter
 from qiskit.circuit.library import CCXGate, CXGate, RZZGate
 from qiskit.quantum_info import Operator
-from cartanq.synthesis import three_qubit_unitary_to_circuit
-from cartanq.transforms.approximate import ThreeQubitSynthesis
+from cartanq import three_qubit_unitary_to_circuit
+from cartanq.transforms.rebase import ThreeQubitSynthesis
 
 toffoli = Operator(CCXGate()).reverse_qargs().data       # first tensor factor: qubit 0
 three_qubit_unitary_to_circuit(toffoli)                  # 5 canonical gates in the Weyl chamber, and u gates
@@ -376,6 +379,50 @@ The counts for a random unitary are the lower bounds from counting parameters. T
 fewest gates: Fredkin over CX comes out with 7 or 8 depending on `seed`, and more `starts` make the shorter circuit
 more likely, at a time that grows with them. A synthesis takes about half a second with canonical gates and one to
 four seconds with fixed gates.
+
+### Blocks of a circuit
+
+`resynthesize_blocks` applies this synthesis to whole circuits. Qiskit's `CollectMultiQBlocks(max_block_size=3)`
+gathers the gates into blocks on three qubits, the pass `ResynthesizeBlocks` replaces a block where the search finds
+a cheaper circuit, and a two-qubit rebase does the rest. A block is compared with what the two-qubit rebase alone
+makes of it and stays otherwise, so the result is never costlier than that of the rebase. The two-qubit rebase is
+that of `rebase_to_cx`, `rebase_to_sqisw` or `rebase_to_b` for one such gate, and that of `rebase_to_custom` for any
+other gate set, which needs gulps.
+
+It is one more optimization that keeps the qubit pairs: a new circuit has gates only on the pairs of qubits on
+which its block has gates. A routed circuit stays routed without a coupling map, and a circuit that is not yet
+routed gets no new interaction.
+
+```python
+from cartanq import resynthesize_blocks
+
+resynthesize_blocks(circuit)                        # canonical gates, as few as the search finds
+resynthesize_blocks(circuit, [CXGate()])            # another gate set, with costs if its gates differ in cost
+resynthesize_blocks(circuit, cost=scheme.duration)  # canonical gates; a block is replaced if its pulses get shorter
+resynthesize_blocks(circuit, coupling_map=device)   # all connected pairs of a device, not only those of a block
+```
+
+Canonical gates of circuits in `experiments/circuits`, before routing:
+
+| circuit | `rebase_to_canonical` | `merge_commuting` | `resynthesize_blocks` | `merge_commuting`, then `resynthesize_blocks` |
+|---|:---:|:---:|:---:|:---:|
+| bigadder_n18 | 114 | 82 | 85 | 68 |
+| knn_n25 | 72 | 72 | 63 | 62 |
+| multiplier_n15 | 198 | 186 | 176 | 174 |
+| qram_n20 | 110 | 110 | 108 | 104 |
+| sat_n11 | 210 | 187 | 155 | 148 |
+| swap_test_n25 | 72 | 72 | 65 | 62 |
+| wstate_n27 | 52 | 26 | 50 | 26 |
+
+The other five circuits keep their number of gates. A circuit takes 0.1 to 4 seconds, and its final state from a
+random product state changes by 1e-13 at most. Allowing all pairs of qubits gives the same numbers for these
+circuits. With other gates, for bigadder_n18, sat_n11 and multiplier_n15: CX 130 → 109, 252 → 177 and 222 → 198;
+√iSWAP 228 → 185, 420 → 300 and 396 → 370; B 228 → 112, 420 → 246 and 396 → 298.
+
+The tolerance of the pass is `tol=1e-24`, at which a new circuit agrees with its block to about 1e-12: the pass
+changes the gates of a circuit, not what it computes. A larger `tol` also drops gates that are close to the
+identity. With 1e-10, the default of `three_qubit_unitary_to_circuit`, qft_n18 loses three of its smallest rotations
+and its final state changes by 1e-6.
 
 ## Example scripts
 

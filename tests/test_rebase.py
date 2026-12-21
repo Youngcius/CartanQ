@@ -12,7 +12,9 @@ from qiskit.transpiler.exceptions import TranspilerError
 from cartanq.basics import BGate, CanonicalGate, SQiSWGate
 from cartanq.synthesis import SynthesisCost
 from cartanq.transforms import rebase
+from cartanq.transforms.rebase.isa import _StableAngles
 from cartanq.transforms.mapping import map_to_target
+from cartanq.transforms.optimize import logical_optimize
 from cartanq.utils import circuit_cost
 
 #: A target with the same gates on all qubits: a circuit need not be mapped for it.
@@ -28,8 +30,8 @@ REBASES = {
         {"u", "xx_plus_yy", "iswap"},
     ),
     "target": (lambda qc: rebase.rebase_to_target(qc, ANYWHERE), {"u", "sqisw"}),
-    "tk2": (rebase.rebase_to_tk2, {"u", "can"}),
-    "optimize": (rebase.logical_optimize, {"u", "cx"}),
+    "tk2": (lambda qc: logical_optimize(qc, synthesize_tk2=True), {"u", "can"}),
+    "optimize": (logical_optimize, {"u", "cx"}),
 }
 
 
@@ -142,12 +144,15 @@ def test_normalize_canonical(parameters, expected):
         assert "u" not in result.count_ops()
 
 
+@pytest.mark.parametrize("source", ["canonical", "tk2"])
 @pytest.mark.parametrize("isa, gates", [("cx", {"cx"}), ("stab", {"cx", "iswap"})])
-def test_clifford_circuits(isa, gates):
-    pytest.importorskip("pytket")
+def test_clifford_circuits(isa, gates, source):
+    """Both ways to canonical gates leave Clifford single-qubit gates in a Clifford circuit."""
+    if source == "tk2":
+        pytest.importorskip("pytket")
     for seed in range(6):
         qc = random_clifford_circuit(4, 30, seed=seed)
-        canonical = rebase.rebase_to_tk2(qc)
+        canonical = REBASES[source][0](qc)
         result = rebase.synthesize_clifford_circuit(canonical, isa)
         assert set(result.count_ops()) <= gates | {"sx", "s", "sdg", "z"}
         assert_equal(result, qc)
@@ -185,13 +190,14 @@ def test_tket_circuits_are_accepted_and_not_modified():
     pytket = pytest.importorskip("pytket")
     circuit = pytket.Circuit(2).H(0).CX(0, 1).Rz(0.3, 1).CX(0, 1)
     before = circuit.copy()
-    for function in (rebase.rebase_to_tk2, rebase.logical_optimize):
-        result = function(circuit)
+    for synthesize_tk2, two_qubit_gate in ((False, pytket.OpType.CX), (True, pytket.OpType.TK2)):
+        result = logical_optimize(circuit, synthesize_tk2=synthesize_tk2)
         assert isinstance(result, pytket.Circuit)
+        assert {c.op.type for c in result if c.op.n_qubits == 2} == {two_qubit_gate}
         assert np.allclose(result.get_unitary(), circuit.get_unitary(), atol=1e-10)
     assert circuit == before
     with pytest.raises(TypeError, match="Qiskit or TKET"):
-        rebase.rebase_to_tk2("circuit")
+        logical_optimize("circuit")
 
 
 ABC = [Parameter(name) for name in "abc"]
@@ -307,3 +313,39 @@ def test_rebase_to_target_rejects_pairs_without_usable_gates():
         target = make_target({"partial": (gate, None)}, [(0, 2)])
         with pytest.raises(TranspilerError, match="neither"):
             rebase.rebase_to_target(circuit, target)
+
+
+def test_single_qubit_gates_get_stable_angles():
+    """What a gate does not determine is fixed by convention, not by round-off."""
+    qc = QuantumCircuit(2, global_phase=0.2)
+    qc.u(0.0, 0.4, 0.5, 0)  # only phi + lam matters
+    qc.u(np.pi, 0.4, 0.5, 1)  # only phi - lam matters
+    qc.cx(0, 1)
+    qc.u(1.3e-16, -2.4, 2.4, 0)  # the identity; Qiskit keeps such a gate
+    qc.u(1.0, -np.pi, 4.0, 1)
+    theta = Parameter("theta")
+    qc.u(theta, 0.0, 7.0, 0)
+    result = PassManager([_StableAngles()]).run(qc)
+    assert result.count_ops() == {"u": 4, "cx": 1}
+    first, second = (
+        [i.operation.params for i in result.data if i.operation.name == "u" and i.qubits[0] == qubit]
+        for qubit in result.qubits
+    )
+    assert first[0] == pytest.approx([0.0, 0.0, 0.9])
+    assert first[1] == [theta, 0.0, 7.0]
+    assert second[0] == pytest.approx([np.pi, -0.1, 0.0])
+    assert second[1] == pytest.approx([1.0, np.pi, 4.0 - 2 * np.pi])
+    bound = {theta: 0.6}
+    assert_equal(result.assign_parameters(bound), qc.assign_parameters(bound))
+
+
+def test_rebase_leaves_no_trivial_single_qubit_gates(transform):
+    qc = QuantumCircuit(3)
+    for a, b in ((0, 1), (1, 2), (0, 1), (0, 2)):
+        qc.swap(a, b)
+        qc.cz(a, b)
+        qc.iswap(a, b)
+    for instruction in transform[0](qc).data:
+        if instruction.operation.name == "u":
+            matrix = instruction.operation.to_matrix()
+            assert not np.allclose(matrix, matrix[0, 0] * np.eye(2), atol=1e-9)
