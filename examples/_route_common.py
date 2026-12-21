@@ -11,8 +11,7 @@ import math
 import time
 from collections.abc import Callable
 
-import numpy as np
-from _rebase_common import MAX_QUBITS_TO_VERIFY, rule, two_qubit_gates
+from _rebase_common import MAX_QUBITS_TO_VERIFY, rule
 from prettytable import PrettyTable
 from qiskit import QuantumCircuit
 from qiskit.circuit import Parameter
@@ -26,6 +25,7 @@ from cartanq.synthesis import SynthesisCost
 from cartanq.transforms.mapping import absorb_swaps, map_to_target
 from cartanq.transforms.rebase import rebase_to_canonical
 from cartanq.utils import (
+    circuit_cost,
     gene_chain_coupling_map,
     gene_hhex_coupling_map,
     gene_square_coupling_map,
@@ -74,21 +74,10 @@ def device(topology: str, num_qubits: int, isa: str) -> Target:
     return target
 
 
-def gate_counts(circuit: QuantumCircuit) -> tuple[int, int]:
+def two_qubit_count_and_depth(circuit: QuantumCircuit) -> tuple[int, int]:
     """Number of two-qubit gates, and the depth counting only them."""
     depth = circuit.depth(lambda instruction: len(instruction.qubits) == 2)
-    return len(two_qubit_gates(circuit)), depth
-
-
-def circuit_cost(circuit: QuantumCircuit, cost: Callable) -> tuple[float, float]:
-    """Summed cost of the two-qubit gates, and the longest path through them."""
-    free = np.zeros(circuit.num_qubits)
-    total = 0.0
-    for gate, qubits in two_qubit_gates(circuit):
-        step = float(cost(cartanq.weyl_coordinates(gate.to_matrix())))
-        free[qubits] = free[qubits].max() + step
-        total += step
-    return total, free.max()
+    return circuit.num_nonlocal_gates(), depth
 
 
 def compare_mappings(
@@ -106,10 +95,10 @@ def compare_mappings(
     original = rebase_to_canonical(circuit)
     rule("Original circuit")
     print(original)
-    rows = [("Original", *gate_counts(original), *circuit_cost(original, edge_cost), "", "")]
+    rows = [("Original", *two_qubit_count_and_depth(original), *circuit_cost(original, edge_cost), "", "")]
     for name, options in (("SABRE", {"method": "sabre"}), ("Canopus", {"cost": cost})):
         start = time.perf_counter()
-        routed = map_to_target(circuit, target, seed=seed, **options)
+        routed = map_to_target(circuit, target, absorb=False, seed=seed, **options)
         seconds = f"{time.perf_counter() - start:.2f} s"
         absorbed = rebase_to_canonical(absorb_swaps(routed))
         for label, mapped in (
@@ -120,7 +109,7 @@ def compare_mappings(
             if target.num_qubits <= MAX_QUBITS_TO_VERIFY:
                 same = "yes" if Operator.from_circuit(mapped).equiv(Operator(circuit)) else "NO"
             total = circuit_cost(mapped, edge_cost)
-            rows.append((label, *gate_counts(mapped), *total, same, seconds))
+            rows.append((label, *two_qubit_count_and_depth(mapped), *total, same, seconds))
         rule(f"{name} mapping")
         print(routed)
 

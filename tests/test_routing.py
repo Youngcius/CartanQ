@@ -27,6 +27,7 @@ from cartanq.transforms.mapping import (
     map_to_target,
 )
 from cartanq.transforms.rebase import rebase_to_canonical, rebase_to_sqisw
+from cartanq.utils import circuit_cost, gene_square_coupling_map
 
 CX_COST = SynthesisCost([CXGate()], [1.0])
 METHODS = {"canopus": {"cost": CX_COST}, "sabre": {"method": "sabre"}}
@@ -71,7 +72,7 @@ def assert_fits(circuit, coupling_map):
 
 
 def total_cost(circuit):
-    return sum(CX_COST(gate.to_matrix()) for gate, _ in two_qubit_gates(circuit))
+    return circuit_cost(circuit, CX_COST)[0]
 
 
 def line_target(num_qubits, *gates):
@@ -112,9 +113,9 @@ def test_keeps_the_unitary_and_fits_the_device(options, num_qubits, device, abso
         assert mapped.equiv(Operator(np.kron(idle, Operator(circuit).data)))
 
 
-def test_inserted_swaps_are_explicit_by_default(options):
+def test_inserted_swaps_are_explicit_or_merged(options):
     circuit, device = random_circuit(5, 25, 1), CouplingMap.from_line(5)
-    result = map_to_target(circuit, device, seed=1, **options)
+    result = map_to_target(circuit, device, seed=1, absorb=False, **options)
     gates = result.count_ops()
     assert gates.pop("swap") > 0  # the SWAPs of the input are part of its canonical gates
     assert gates == rebase_to_canonical(circuit).count_ops()
@@ -122,6 +123,9 @@ def test_inserted_swaps_are_explicit_by_default(options):
     assert "swap" not in merged.count_ops()
     assert Operator(merged).equiv(Operator(result))
     assert np.isclose(total_cost(merged), total_cost(absorb_swaps(result)))
+    # Canopus chooses its SWAPs for the merged circuit; that of SABRE is as Qiskit returns it.
+    by_default = map_to_target(circuit, device, seed=1, **options)
+    assert by_default == (result if options.get("method") == "sabre" else merged)
 
 
 def test_a_layout_without_swaps_is_found(options):
@@ -129,16 +133,30 @@ def test_a_layout_without_swaps_is_found(options):
     for a, b in ((3, 0), (0, 5), (5, 1), (1, 4), (4, 2)):
         circuit.cx(a, b)
     for seed in range(3):
-        result = map_to_target(circuit, CouplingMap.from_grid(2, 3), seed=seed, **options)
+        result = map_to_target(
+            circuit, CouplingMap.from_grid(2, 3), seed=seed, absorb=False, **options
+        )
         assert "swap" not in result.count_ops()
         assert Operator.from_circuit(result).equiv(Operator(circuit))
+
+
+@pytest.mark.parametrize("device", [gene_square_coupling_map(27), CouplingMap.from_grid(10, 10)])
+def test_a_layout_without_swaps_is_found_on_large_devices(options, device):
+    # the search for it must neither end too early nor go on after it has found one
+    circuit = QuantumCircuit(27)
+    for qubit in range(26):
+        circuit.cx(qubit, qubit + 1)
+    for seed in range(8):
+        result = map_to_target(circuit, device, seed=seed, absorb=False, **options)
+        assert "swap" not in result.count_ops()
+        assert_fits(result, device)
 
 
 def test_qft_on_a_chain_needs_no_additional_gates():
     for n in range(4, 10):
         circuit = synth_qft_full(n, do_swaps=False)
         result = map_to_target(circuit, CouplingMap.from_line(n), absorb=True, cost=CX_COST, seed=123)
-        assert len(two_qubit_gates(result)) == n * (n - 1) // 2
+        assert result.num_nonlocal_gates() == n * (n - 1) // 2
 
 
 def test_reported_cost_is_not_below_the_real_cost():
@@ -154,6 +172,44 @@ def test_reported_cost_is_not_below_the_real_cost():
         assert reported >= real - 1e-9
         exact += np.isclose(reported, real)
     assert exact >= 3
+
+
+def routed_cost(circuit, device, **options):
+    """What CanopusSwap reports for a circuit on the qubits of the device, and what it costs."""
+    manager = PassManager([CanopusSwap(device, CX_COST, **options)])
+    result = absorb_swaps(manager.run(circuit))
+    return manager.property_set["canopus_cost"][0], total_cost(result)
+
+
+def test_a_swap_merges_with_a_gate_behind_it():
+    # The SWAP for the first gate leaves qubits 0 and 1 on its edge. Their gate merges with it if
+    # it commutes with the first gate, which is between them.
+    for local, expected in (("z", 5), ("h", 7)):
+        circuit = QuantumCircuit(3)
+        circuit.cp(0.5, 0, 2)
+        getattr(circuit, local)(0)
+        circuit.cp(0.3, 0, 1)
+        assert routed_cost(circuit, CouplingMap.from_line(3), seed=0) == (expected, expected)
+
+
+def test_a_swap_is_chosen_for_the_gate_behind_it():
+    # On the ring, the SWAPs of qubits 0 and 1 and of qubits 2 and 3 both make the first gate
+    # possible and keep qubits 0 and 1 neighbors. Only the former merges with the second gate.
+    circuit = QuantumCircuit(4)
+    circuit.cp(0.5, 0, 2)
+    circuit.cp(0.3, 0, 1)
+    for seed in range(8):
+        assert routed_cost(circuit, CouplingMap.from_ring(4), seed=seed, trials=1) == (5, 5)
+
+
+def test_gates_with_parameters_keep_swaps_from_merging():
+    for pairs in (((0, 1), (0, 2)), ((0, 2), (0, 1))):  # the SWAP is behind the gate, in front
+        for angle, expected in ((0.3, 3), (Parameter("θ"), 5)):
+            circuit = QuantumCircuit(3)
+            circuit.cx(*pairs[0])
+            circuit.rz(angle, 0)
+            circuit.cx(*pairs[1])
+            assert routed_cost(circuit, CouplingMap.from_line(3), seed=0) == (expected, expected)
 
 
 def test_only_the_seed_matters(options):
@@ -272,7 +328,7 @@ def test_the_search_sees_the_same_costs_as_the_circuit():
         circuit.measure_all()
         mapping = CanopusMapping(device, CX_COST, seed=seed)
         outline = dag_to_circuit(mapping._outline(circuit_to_dag(circuit)))
-        assert len(two_qubit_gates(outline)) == len(two_qubit_gates(circuit))
+        assert outline.num_nonlocal_gates() == circuit.num_nonlocal_gates()
         assert "u" in circuit.count_ops() and "u" not in outline.count_ops()
         layout = Layout(dict(zip(circuit.qubits, (7, 2, 4, 0, 3, 5), strict=True)))
         (_, expected), (_, found) = (mapping._route(c, layout) for c in (circuit, outline))

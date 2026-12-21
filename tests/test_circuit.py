@@ -3,13 +3,14 @@ import numpy as np
 import pytest
 from qiskit import QuantumCircuit, QuantumRegister
 from qiskit.circuit import Parameter
-from qiskit.circuit.library import UnitaryGate
+from qiskit.circuit.library import CXGate, SwapGate, UnitaryGate, iSwapGate
 from qiskit.quantum_info import Operator
 
+import cartanq
 import gates_ref
 from cartanq.basics import BGate, CanonicalGate, SQiSWGate
-from cartanq.synthesis import two_qubit_unitary_to_sqisw_circuit
-from cartanq.utils import qc2mat, qiskit_to_tket, tket_to_qiskit
+from cartanq.synthesis import SynthesisCost, two_qubit_unitary_to_sqisw_circuit
+from cartanq.utils import circuit_cost, qc2mat, qiskit_to_tket, tket_to_qiskit
 from cartanq.utils.linalg import X, Y, Z
 
 
@@ -86,3 +87,37 @@ def test_conversion_to_tket_rejects_unbound_parameters():
     qc.rzz(Parameter("t"), 0, 1)
     with pytest.raises(ValueError, match="unbound parameters"):
         qiskit_to_tket(qc)
+
+
+def test_circuit_cost_is_the_sum_and_the_longest_path():
+    circuit = QuantumCircuit(4, 1)
+    circuit.cx(0, 1)
+    circuit.swap(2, 3)
+    circuit.h(1)
+    circuit.barrier()
+    circuit.iswap(1, 2)
+    circuit.measure(3, 0)
+    assert circuit_cost(circuit, SynthesisCost([CXGate()], [1.0])) == (6.0, 5.0)
+    assert circuit_cost(QuantumCircuit(3), SynthesisCost([CXGate()], [1.0])) == (0.0, 0.0)
+    scheme = cartanq.AshN(cartanq.xy_coupling(1.0))
+    cx, swap, iswap = (scheme.duration(gate.to_matrix()) for gate in (CXGate(), SwapGate(), iSwapGate()))
+    assert circuit_cost(circuit, scheme.duration) == pytest.approx((cx + swap + iswap, swap + iswap))
+
+
+def test_circuit_cost_with_absorbed_swaps():
+    cost = SynthesisCost([CXGate()], [1.0])
+    for between, absorbed in (((0, 2), (3.0, 3.0)), ((2, 0), (5.0, 5.0))):
+        circuit = QuantumCircuit(3)
+        circuit.cx(0, 1)
+        circuit.cx(*between)  # the SWAP reaches the first gate only if this one commutes with it
+        circuit.swap(0, 1)
+        assert circuit_cost(circuit, cost) == (5.0, 5.0)
+        assert circuit_cost(circuit, cost, absorb_swaps=True) == absorbed
+
+
+def test_circuit_cost_rejects_gates_on_more_than_two_qubits():
+    circuit = QuantumCircuit(3)
+    circuit.ccx(0, 1, 2)
+    for absorb_swaps in (False, True):
+        with pytest.raises(ValueError, match="acts on 3 qubits"):
+            circuit_cost(circuit, SynthesisCost([CXGate()], [1.0]), absorb_swaps)

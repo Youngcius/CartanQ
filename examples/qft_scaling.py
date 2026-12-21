@@ -9,7 +9,6 @@ the next ones need, so that the mapping does not have to add a single two-qubit 
 import sys
 import time
 
-from _rebase_common import two_qubit_gates
 from _route_common import device
 from qiskit.synthesis import synth_qft_full
 
@@ -23,4 +22,4 @@ if __name__ == "__main__":
         circuit = synth_qft_full(n, do_swaps=False)
         mapped = map_to_target(circuit, device("chain", n, "cx"), absorb=True, seed=123)
         seconds = time.perf_counter() - start
-        print(f"{n:>6}{n * (n - 1) // 2:>10}{len(two_qubit_gates(mapped)):>9}{seconds:>7.1f} s")
+        print(f"{n:>6}{n * (n - 1) // 2:>10}{mapped.num_nonlocal_gates():>9}{seconds:>7.1f} s")

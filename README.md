@@ -87,12 +87,14 @@ pulse.infidelity()                  # < 1e-14
 | `cartanq.utils.weyl` | KAK decomposition `canonical_decompose`, `weyl_coordinates`, `mirror_coordinates` |
 | `cartanq.utils.hamiltonian` | `normal_form` of a coupling Hamiltonian, `xy_coupling`, `xx_coupling`, `xxz_coupling` |
 | `cartanq.utils.linalg` | Pauli matrices, `canonical_unitary`, random Hermitian matrices, fidelity helpers |
-| `cartanq.utils.circuit` | `qc2mat`: the matrix of a Qiskit circuit in the qubit order of this package; `qiskit_to_tket`, `tket_to_qiskit` |
+| `cartanq.utils.circuit` | `qc2mat`: the matrix of a Qiskit circuit in the qubit order of this package; `circuit_cost`: the cost of a circuit, in total and along its longest path; `qiskit_to_tket`, `tket_to_qiskit` |
 | `cartanq.utils.topology` | `gene_{chain,hhex,square,all2all}_coupling_map(size)`: Qiskit coupling maps of common devices with any number of qubits |
 | `cartanq.basics.gates` | Qiskit gates `CanonicalGate`, `SQiSWGate`, `BGate`. `CanonicalGate(tx, ty, tz)` takes Weyl coordinates in units of π/2; `CanonicalGate.from_weyl(x, y, z)` takes them in radians, like the rest of the package |
-| `cartanq.synthesis` | `two_qubit_unitary_to_{sqisw,b,canonical,zzphase,custom}_circuit`: a 4×4 unitary as a Qiskit circuit over one family of two-qubit gates; `SynthesisCost`: what that costs, without the synthesis |
-| `cartanq.transforms.rebase` | `rebase_to_{canonical,sqisw,b,zzphase,custom,tk2}` for whole circuits, `normalize_canonical`, `synthesize_clifford_circuit`, `logical_optimize` |
+| `cartanq.synthesis` | `two_qubit_unitary_to_{cx,sqisw,b,canonical,zzphase}_circuit`: a 4×4 unitary as a Qiskit circuit over one family of two-qubit gates; `two_qubit_unitary_to_circuit`: over any set of them, with GULPS; `three_qubit_unitary_to_circuit`: an 8×8 unitary over any two-qubit gates, by search and numerical fit; `SynthesisCost`: what a two-qubit gate costs, without the synthesis |
+| `cartanq.transforms.rebase` | `rebase_to_{canonical,cx,sqisw,b,zzphase,custom,tk2}` for whole circuits, `rebase_to_target`: to the gates that a Qiskit `Target` has on each pair of qubits, `normalize_canonical`, `synthesize_clifford_circuit`, `logical_optimize` |
 | `cartanq.transforms.mapping` | `map_to_target`: maps a circuit onto a Qiskit `Target`; the passes `CanopusMapping` and `CanopusSwap` (arXiv:2511.04608), the counterparts of Qiskit's `SabreLayout` and `SabreSwap`; `absorb_swaps`: merges the SWAPs of any routed circuit into its gates |
+| `cartanq.transforms.optimize` | `merge_commuting`: one canonical gate for the gates on the same pair of qubits, also past gates that commute; `merge_locals`: fewer single-qubit gates, by moving them through the two-qubit gates that let them pass; the passes `MergeCommuting` and `MergeLocals` |
+| `cartanq.transforms.approximate` | the pass `ThreeQubitSynthesis`: every gate on three qubits of a circuit through `three_qubit_unitary_to_circuit` |
 
 Useful calls beyond `implement`:
 
@@ -122,15 +124,18 @@ rebase_to_canonical(circuit)             # CanonicalGate and u gates
 ```
 
 `SynthesisCost` gives the cost of the cheapest sequence over a gate set, for one unitary or Weyl coordinate
-or an array of them:
+or an array of them, and `cartanq.utils.circuit_cost` adds it up over the two-qubit gates of a circuit:
 
 ```python
 from qiskit.circuit.library import CXGate, iSwapGate
 from cartanq.synthesis import SynthesisCost
+from cartanq.utils import circuit_cost
 
 cost = SynthesisCost([CXGate(), iSwapGate()], [1.0, 1.5])
 cost(U)                                  # 3.0 for a generic U
 cost([[np.pi/4, 0, 0], [np.pi/4, np.pi/4, 0]])    # array([1. , 1.5])
+circuit_cost(circuit, cost)              # (2.0, 2.0): in total, and along the longest path
+circuit_cost(circuit, scheme.duration)   # the same with the durations of AshN pulses
 ```
 
 CX, iSWAP, {CX, iSWAP}, √iSWAP and B are evaluated in closed form, other gate sets with GULPS.
@@ -211,22 +216,33 @@ targets described above.
 from qiskit.synthesis import synth_qft_full
 from qiskit.transpiler import CouplingMap, Target
 from cartanq.transforms.mapping import absorb_swaps, map_to_target
+from cartanq.transforms.rebase import rebase_to_target
 
 circuit = synth_qft_full(6, do_swaps=False)
 target = Target.from_configuration(["u", "cx"], coupling_map=CouplingMap.from_line(6))
-mapped = map_to_target(circuit, target, seed=1)          # canonical gates and the inserted SWAPs
-merged = absorb_swaps(mapped)                            # or map_to_target(..., absorb=True)
-merged.count_ops()["can"]                                # 15, as many as the QFT has itself
+mapped = map_to_target(circuit, target, seed=1)          # canonical gates, the inserted SWAPs merged into them
+mapped.count_ops()["can"]                                # 15, as many as the QFT has itself
+rebase_to_target(mapped, target).count_ops()             # {'u': 84, 'cx': 41}: the gates of the target
+routed = map_to_target(circuit, target, seed=1, absorb=False)    # the SWAPs stay gates of their own
+absorb_swaps(routed)                                             # merges them afterwards
 ```
 
-Canopus chooses SWAPs by what they cost once they are merged with other gates. The cost follows from the
-two-qubit gates and durations that the target has on every edge; `cost=cartanq.AshN(H).duration` replaces it by
-pulse durations. `mapped.layout` holds the layouts in Qiskit's convention. `method="sabre"` uses Qiskit's
-`SabreLayout`, which minimizes the number of SWAPs.
+Canopus chooses SWAPs by what they cost once they are merged with other gates: a SWAP merges with a gate on the
+same two qubits in front of it or behind it, also past gates that commute. `absorb_swaps` carries these merges out,
+and `map_to_target` applies it by default with Canopus. The cost follows from the two-qubit gates and durations
+that the target has on every edge; `cost=cartanq.AshN(H).duration` replaces it by pulse durations. `mapped.layout`
+holds the layouts in Qiskit's convention. `method="sabre"` uses Qiskit's `SabreLayout`, which minimizes the number
+of SWAPs and returns them as gates of their own unless `absorb=True`.
 
-Neither method is the better one for all circuits. On QFT circuits with CX gates Canopus is clearly ahead if SWAPs
-merge only with gates directly next to them, and about even with SABRE if they are also merged across commuting
-gates, as `absorb_swaps` does; `examples/route_qft.py` shows both.
+`rebase_to_target` then turns every canonical gate into the gates that the target has on its edge, at the cost by
+which Canopus chose the SWAPs, with the names and in the directions that the target gives them. Edges with CX, √iSWAP
+or B alone and canonical gates need no further package, other sets of gates need GULPS.
+
+Neither method is the better one for all circuits, and the comparison depends on how the SWAPs are merged. A QFT on
+a chain of 6 qubits with CX gates costs 41 CX gates with either method after `absorb_swaps`. With SWAPs merged only
+into gates directly next to them, the route of Canopus costs 55 and that of SABRE 51, because Canopus counts on the
+merges past commuting gates; `examples/route_qft.py` shows both. `circuit_cost(routed, cost, absorb_swaps=True)` is
+the cost of a circuit with explicit SWAPs once they are merged in this way.
 
 ## Mapping benchmark
 
@@ -240,34 +256,126 @@ settings, and the seeds are fixed, so repeated runs give the same circuits.
 ```bash
 pip install -e ".[examples,gulps]"
 python experiments/bench_mapping.py           # 756 mappings, about 3 minutes on 9 cores; writes results/mapping.csv
-python experiments/bench_mapping.py --show    # the tables of that file, also by circuit and with absorb_swaps
+python experiments/bench_mapping.py --show    # the tables of that file, also by circuit and without absorb_swaps
 ```
 
 Routing overhead, SABRE → Canopus: the cost after mapping over that of the unmapped circuit with CX gates, as
-geometric mean over the circuits (3 seeds each), with SWAPs merged into gates directly next to them. Lower is better.
+geometric mean over the circuits (3 seeds each), with the SWAPs of both methods merged by `absorb_swaps`. Lower is
+better.
 
 | Instruction set | Chain | Heavy hexagon | Square grid |
 |---|---|---|---|
 | **Total cost** | | | |
-| `cx` | 1.90 → 1.96 (+3 %) | 2.21 → 2.15 (−2 %) | 1.64 → 1.49 (−9 %) |
-| `zzphase` | 1.65 → 1.75 (+6 %) | 1.96 → 1.97 (+0 %) | 1.34 → 1.26 (−6 %) |
-| `sqisw` | 1.75 → 1.79 (+3 %) | 2.02 → 1.92 (−5 %) | 1.63 → 1.44 (−12 %) |
-| `zzphase_` | 1.36 → 1.45 (+6 %) | 1.58 → 1.57 (−1 %) | 1.16 → 1.07 (−7 %) |
-| `sqisw_` | 1.47 → 1.52 (+4 %) | 1.68 → 1.61 (−4 %) | 1.32 → 1.18 (−10 %) |
-| `het` | 1.39 → 1.48 (+7 %) | 1.62 → 1.59 (−2 %) | 1.18 → 1.08 (−9 %) |
+| `cx` | 1.86 → 1.88 (+1 %) | 2.10 → 2.00 (−5 %) | 1.55 → 1.39 (−11 %) |
+| `zzphase` | 1.63 → 1.66 (+2 %) | 1.88 → 1.81 (−4 %) | 1.29 → 1.18 (−8 %) |
+| `sqisw` | 1.70 → 1.69 (−1 %) | 1.91 → 1.76 (−8 %) | 1.54 → 1.35 (−13 %) |
+| `zzphase_` | 1.34 → 1.36 (+2 %) | 1.52 → 1.49 (−2 %) | 1.11 → 1.01 (−9 %) |
+| `sqisw_` | 1.43 → 1.43 (−0 %) | 1.60 → 1.51 (−6 %) | 1.25 → 1.12 (−10 %) |
+| `het` | 1.36 → 1.39 (+2 %) | 1.55 → 1.49 (−4 %) | 1.13 → 1.02 (−9 %) |
 | **Critical path** | | | |
-| `cx` | 1.99 → 1.84 (−7 %) | 2.64 → 2.37 (−10 %) | 1.81 → 1.59 (−12 %) |
-| `zzphase` | 1.75 → 1.66 (−5 %) | 2.37 → 2.12 (−11 %) | 1.52 → 1.32 (−13 %) |
-| `sqisw` | 1.84 → 1.67 (−9 %) | 2.42 → 2.04 (−15 %) | 1.78 → 1.53 (−14 %) |
-| `zzphase_` | 1.45 → 1.37 (−5 %) | 1.91 → 1.72 (−10 %) | 1.30 → 1.15 (−12 %) |
-| `sqisw_` | 1.54 → 1.42 (−7 %) | 2.01 → 1.79 (−11 %) | 1.44 → 1.24 (−14 %) |
-| `het` | 1.47 → 1.41 (−4 %) | 1.95 → 1.74 (−11 %) | 1.32 → 1.13 (−15 %) |
+| `cx` | 1.91 → 1.73 (−9 %) | 2.49 → 2.13 (−14 %) | 1.69 → 1.45 (−14 %) |
+| `zzphase` | 1.71 → 1.55 (−9 %) | 2.28 → 1.95 (−14 %) | 1.43 → 1.23 (−14 %) |
+| `sqisw` | 1.76 → 1.55 (−12 %) | 2.25 → 1.87 (−17 %) | 1.66 → 1.38 (−17 %) |
+| `zzphase_` | 1.40 → 1.27 (−9 %) | 1.82 → 1.58 (−13 %) | 1.23 → 1.07 (−13 %) |
+| `sqisw_` | 1.48 → 1.32 (−11 %) | 1.88 → 1.60 (−15 %) | 1.35 → 1.19 (−12 %) |
+| `het` | 1.43 → 1.30 (−9 %) | 1.86 → 1.60 (−14 %) | 1.25 → 1.09 (−13 %) |
 
-Canopus shortens the critical path in all 18 settings, by 10 % on average. It lowers the total cost on the square
-grid by 9 %; on chains it raises it by 5 %, and on heavy hexagons it lowers it by 2 %, both less than the spread
-between the circuits. A mapping takes one to two seconds with Canopus and less than 0.1 s with SABRE. Five times as
-many layouts (`layout_trials=300`, tried with CX only) lower the total cost of both by up to 3 % and hardly change
-the comparison.
+Canopus shortens the critical path in all 18 settings, by 13 % on average. It lowers the total cost on the square
+grid by 10 %; on chains it raises it by 1 %, and on heavy hexagons it lowers it by 5 %, both less than the spread
+between the circuits. Canopus chooses its SWAPs for `absorb_swaps`: with SWAPs merged only into gates directly next
+to them, its total cost is 8 % above that of SABRE on chains, equal to it on heavy hexagons and 6 % below it on the
+square grid, and its critical path is 7 % shorter on average. A mapping takes about two seconds with Canopus and
+less than 0.1 s with SABRE. Five times as many layouts (`layout_trials=300`, tried with CX only) lower the total
+cost of both by 3 % and hardly change the comparison.
+
+[`experiments/bench_canopus_quantum.py`](experiments/bench_canopus_quantum.py) maps the same circuits onto the same
+devices with canopus-quantum, the implementation of the paper, with the search of its own experiments (10 layouts,
+8 iterations and 10 routes each time) and three seeds. Routing overhead, canopus-quantum → this package, as
+geometric mean over circuits and instruction sets, with the SWAPs of both merged by `absorb_swaps`:
+
+| | Chain | Heavy hexagon | Square grid | All |
+|---|---|---|---|---|
+| Total cost | 1.61 → 1.56 (−3.1 %) | 1.64 → 1.67 (+1.4 %) | 1.18 → 1.17 (−0.7 %) | 1.46 → 1.45 (−0.8 %) |
+| Critical path | 1.50 → 1.44 (−3.5 %) | 1.75 → 1.78 (+1.2 %) | 1.25 → 1.23 (−2.1 %) | 1.49 → 1.47 (−1.5 %) |
+
+On every topology the two differ by less than the spread between the circuits. This package is 3 % ahead on chains
+and 1 % behind on heavy hexagons, with a default search that tries about a third as many routes; with
+`layout_trials=500` it is 5 % ahead on heavy hexagons (tried with `cx` and `het`). A mapping takes 2.0 s here and
+56 s with canopus-quantum, each in one process.
+
+```bash
+python experiments/bench_canopus_quantum.py           # needs canopus-quantum; 648 mappings, about 70 minutes on 9 cores
+python experiments/bench_canopus_quantum.py --show    # compares results/canopus_quantum.csv with results/mapping.csv
+```
+
+## Optimization that keeps the qubit pairs
+
+Two passes work on any circuit, before or after routing: no gate leaves its pair of qubits.
+
+```python
+from cartanq.transforms.optimize import merge_commuting, merge_locals
+
+merged = merge_commuting(circuit)   # canonical gates in the Weyl chamber and u gates, as rebase_to_canonical
+final = merge_locals(merged)        # the same two-qubit gates, fewer u gates
+```
+
+`merge_commuting` merges two gates on the same pair of qubits also if they are not neighbors, provided the gates
+between them let one of the two pass: gates that share one qubit can be exchanged only if both are rotations
+`exp(-iθ P⊗Q)` up to single-qubit gates, with parallel axes on that qubit. `absorb_swaps` is the same with the
+restriction that one of the two gates is a SWAP. `merge_locals` uses that the single-qubit gates around a canonical
+gate are one choice out of many, and chooses them such that they cancel their neighbors.
+
+| | canonical gates: neighbors → `merge_commuting` | `u` gates: → `merge_locals` |
+|---|:---:|:---:|
+| bigadder_n18 | 114 → 82 | 182 → 116 |
+| sat_n11 | 210 → 187 | 385 → 183 |
+| multiplier_n15 | 198 → 186 | 387 → 207 |
+| wstate_n27 | 52 → 26 | 79 → 79 |
+| qft_n18 | 153 → 153 | 324 → 77 |
+
+The theory, all twelve benchmark circuits, the comparison with the passes of Qiskit and the question whether to
+merge before or after routing are in [`docs/canonical_optimization.md`](docs/canonical_optimization.md) (in Chinese).
+
+## Three-qubit synthesis
+
+`three_qubit_unitary_to_circuit` fits circuits to an 8×8 unitary, in the manner of QSearch and LEAP of BQSKit but
+for three qubits only and with NumPy alone. The two-qubit gates are any Qiskit gates, with or without free
+parameters; by default a free `CanonicalGate`, the SU(4) instruction set of arXiv:2511.06746.
+
+```python
+from qiskit.circuit import Parameter
+from qiskit.circuit.library import CCXGate, CXGate, RZZGate
+from qiskit.quantum_info import Operator
+from cartanq.synthesis import three_qubit_unitary_to_circuit
+from cartanq.transforms.approximate import ThreeQubitSynthesis
+
+toffoli = Operator(CCXGate()).reverse_qargs().data       # first tensor factor: qubit 0
+three_qubit_unitary_to_circuit(toffoli)                  # 5 canonical gates in the Weyl chamber, and u gates
+three_qubit_unitary_to_circuit(toffoli, [CXGate()])      # 6 CX
+three_qubit_unitary_to_circuit(toffoli, [RZZGate(Parameter("t"))])            # 5 RZZ with fitted angles
+three_qubit_unitary_to_circuit(toffoli, [CXGate()], coupling_map=[(0, 1), (1, 2)])   # 8 CX on a line
+three_qubit_unitary_to_circuit(toffoli, template=[(0, 1), (1, 2), (0, 2), (0, 1), (1, 2)])   # a given arrangement
+ThreeQubitSynthesis([CXGate()])                          # the same as a pass, for every gate on three qubits
+```
+
+Without a template the arrangement of the two-qubit gates comes from an A* search that minimizes their summed
+`costs`; a template is a list of pairs or a circuit whose two-qubit gates are taken as they are. The fit is a
+Levenberg-Marquardt iteration with exact derivatives and ends at rounding errors, 1e-14 or less in the entries of
+the unitary, far below the tolerance `tol` on the infidelity that decides whether a circuit is accepted. Only where
+an arrangement just reaches the unitary can it stop earlier, at 1e-9 in the worst case seen.
+
+Two-qubit gates needed, with all three pairs of qubits available:
+
+| | free canonical | CX | iSWAP | √iSWAP | B |
+|---|:---:|:---:|:---:|:---:|:---:|
+| Toffoli | 5 | 6 | 8 | 12 | 9 |
+| Fredkin | 5 | 7 to 8 | 8 | 10 | 9 |
+| Haar-random unitary | 6 | 14 | 14 | 11 | 9 |
+
+The counts for a random unitary are the lower bounds from counting parameters. The search does not guarantee the
+fewest gates: Fredkin over CX comes out with 7 or 8 depending on `seed`, and more `starts` make the shorter circuit
+more likely, at a time that grows with them. A synthesis takes about half a second with canonical gates and one to
+four seconds with fixed gates.
 
 ## Example scripts
 

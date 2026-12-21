@@ -29,12 +29,12 @@ from qiskit.circuit import Parameter
 from qiskit.circuit.library import CXGate, RZZGate, UGate, iSwapGate
 from qiskit.transpiler import InstructionProperties, Target
 
-import cartanq
 from cartanq.basics import CanonicalGate, SQiSWGate
 from cartanq.synthesis import SynthesisCost
 from cartanq.transforms.mapping import absorb_swaps, map_to_target
 from cartanq.transforms.rebase import rebase_to_canonical, rebase_to_tk2
 from cartanq.utils import (
+    circuit_cost,
     gene_chain_coupling_map,
     gene_hhex_coupling_map,
     gene_square_coupling_map,
@@ -47,7 +47,8 @@ TOPOLOGIES = {
     "hhex": gene_hhex_coupling_map,
     "square": gene_square_coupling_map,
 }
-METHODS = ("sabre", "canopus")
+#: The methods and their names in the tables, the baseline first.
+METHODS = {"sabre": "SABRE", "canopus": "Canopus"}
 RZZ = [(RZZGate(math.pi / k), cost) for k, cost in ((6, 1 / 3), (4, 1 / 2), (2, 1.0))]
 #: Two-qubit gates and their costs. A trailing underscore: with the mirror gates.
 ISAS = {
@@ -87,36 +88,40 @@ def make_target(topology: str, isa: str, size: int) -> Target:
     return target
 
 
-def circuit_cost(circuit: QuantumCircuit, isa: str) -> tuple[float, float]:
-    """Summed cost of the two-qubit gates, and the longest path through them."""
-    gates = [instruction for instruction in circuit.data if len(instruction.qubits) == 2]
-    matrices = np.array([gate.operation.to_matrix() for gate in gates])
-    costs = SynthesisCost(*zip(*ISAS[isa], strict=True))(cartanq.weyl_coordinates(matrices))
-    free = np.zeros(circuit.num_qubits)
-    for gate, cost in zip(gates, costs, strict=True):
-        qubits = [circuit.find_bit(qubit).index for qubit in gate.qubits]
-        free[qubits] = free[qubits].max() + cost
-    return float(costs.sum()), float(free.max())
+def isa_cost(isa: str) -> SynthesisCost:
+    """Cost of a two-qubit gate with the gates of ``isa``."""
+    return SynthesisCost(*zip(*ISAS[isa], strict=True))
 
 
 def run(name: str, topology: str, method: str, isas: list[str], seed: int) -> list[dict]:
     """Map one circuit once and evaluate the result for ``isas``."""
     circuit = rebase_to_tk2(QuantumCircuit.from_qasm_file(CIRCUITS[name]))
-    logical = circuit_cost(circuit, "cx")
     target = make_target(topology, isas[0], circuit.num_qubits)
     start = time.perf_counter()
-    mapped = map_to_target(circuit, target, method=method, seed=seed)
+    mapped = map_to_target(circuit, target, method=method, absorb=False, seed=seed)
     seconds = time.perf_counter() - start
+    return evaluate(mapped, circuit, (name, topology, method, seed), isas, seconds)
 
-    edges = {frozenset(edge) for edge in target.build_coupling_map().get_edges()}
+
+def evaluate(
+    mapped: QuantumCircuit, circuit: QuantumCircuit, labels: tuple, isas: list[str], seconds: float
+) -> list[dict]:
+    """Rows of the CSV file: the costs of ``circuit`` as ``mapped`` in ``seconds``, for ``isas``.
+
+    ``labels`` are the circuit, the topology, the method and the seed.
+    """
+    name, topology, method, seed = labels
+    edges = {frozenset(edge) for edge in TOPOLOGIES[topology](circuit.num_qubits).get_edges()}
     for instruction in mapped.data:
         qubits = frozenset(mapped.find_bit(qubit).index for qubit in instruction.qubits)
         assert len(qubits) == 1 or qubits in edges, "a gate on qubits that are not connected"
 
+    logical = circuit_cost(circuit, isa_cost("cx"))
     merged = [merge(mapped) for merge in MERGING.values()]
     rows = []
     for isa in isas:
-        costs = [cost for result in merged for cost in circuit_cost(result, isa)]
+        gate_cost = isa_cost(isa)
+        costs = [cost for result in merged for cost in circuit_cost(result, gate_cost)]
         values = [name, topology, isa, method, seed, mapped.count_ops().get("swap", 0), *costs]
         rows.append(dict(zip(FIELDS, [*values, *logical, seconds], strict=True)))
     return rows
@@ -132,8 +137,8 @@ def overheads(rows: list[dict], merging: str, quantity: str) -> dict[tuple, floa
     return {key: float(np.mean(value)) for key, value in values.items()}
 
 
-def show(rows: list[dict]) -> None:
-    """Geometric means over the circuits, and the gain of Canopus for every circuit."""
+def show(rows: list[dict], methods: dict[str, str] = METHODS, mergings=tuple(MERGING)) -> None:
+    """Geometric means over the circuits, and the gain of the second method for every circuit."""
 
     def mean(table, method, circuit=None, topology=None, isa=None):
         wanted = (circuit, topology, isa, method)
@@ -143,17 +148,18 @@ def show(rows: list[dict]) -> None:
     def columns(**selection):
         cells = []
         for quantity in ("count", "depth"):
-            sabre, canopus = (mean(tables[quantity], method, **selection) for method in METHODS)
-            cells += [f"{sabre:.2f}", f"{canopus:.2f}", f"{100 * (canopus / sabre - 1):+.1f}%"]
+            first, second = (mean(tables[quantity], method, **selection) for method in methods)
+            cells += [f"{first:.2f}", f"{second:.2f}", f"{100 * (second / first - 1):+.1f}%"]
         return cells
 
     titles = {"adjacent": "SWAPs merged with adjacent gates", "absorb": "absorb_swaps"}
-    head = [f"{q} {m}" for q in ("count", "depth") for m in ("SABRE", "Canopus", "change")]
+    head = [f"{q} {m}" for q in ("count", "depth") for m in (*methods.values(), "change")]
     present = [list(dict.fromkeys(row[k] for row in rows)) for k in ("circuit", "topology", "isa")]
     circuits, topologies, isas = sorted(present[0]), present[1], present[2]
     topologies = [topology for topology in TOPOLOGIES if topology in topologies]
     isas = [isa for isa in ISAS if isa in isas]
-    for merging, title in titles.items():
+    for merging in mergings:
+        title = titles[merging]
         tables = {q: overheads(rows, merging, q) for q in ("count", "depth")}
         by_device = PrettyTable(["topology", "ISA", *head], title=f"Routing overhead, {title}")
         for topology in topologies:
@@ -170,9 +176,10 @@ def show(rows: list[dict]) -> None:
 
     seconds = [
         np.mean([float(row["seconds"]) for row in rows if row["method"] == method])
-        for method in METHODS
+        for method in methods
     ]
-    print(f"Mean time per mapping: SABRE {seconds[0]:.2f} s, Canopus {seconds[1]:.2f} s")
+    times = [f"{name} {value:.2f} s" for name, value in zip(methods.values(), seconds, strict=True)]
+    print("Mean time per mapping:", ", ".join(times))
 
 
 def main() -> None:

@@ -8,16 +8,19 @@ import cartanq
 import gates_ref
 from cartanq.basics import CanonicalGate
 from cartanq.synthesis import (
-    _layers,
+    SynthesisCost,
     two_qubit_unitary_to_b_circuit,
     two_qubit_unitary_to_canonical_circuit,
-    two_qubit_unitary_to_custom_circuit,
+    two_qubit_unitary_to_circuit,
+    two_qubit_unitary_to_cx_circuit,
     two_qubit_unitary_to_sqisw_circuit,
     two_qubit_unitary_to_zzphase_circuit,
 )
+from cartanq.synthesis.su4syn import _layers
 
 Q = np.pi / 4
 SYNTHESES = {
+    "cx": (two_qubit_unitary_to_cx_circuit, {"u", "cx"}),
     "sqisw": (two_qubit_unitary_to_sqisw_circuit, {"u", "sqisw"}),
     "b": (two_qubit_unitary_to_b_circuit, {"u", "b"}),
     "canonical": (two_qubit_unitary_to_canonical_circuit, {"u", "can"}),
@@ -34,10 +37,6 @@ def dressed(coordinates):
 def error(circuit, unitary):
     """Entrywise error, sensitive to the global phase and to the order of the qubits."""
     return np.abs(Operator(circuit.reverse_bits()).data - unitary).max()
-
-
-def two_qubit_gates(circuit):
-    return sum(len(instruction.qubits) == 2 for instruction in circuit.data)
 
 
 def random_chamber_point(rng):
@@ -78,7 +77,7 @@ def test_boundary_of_the_weyl_chamber(name, rng):
             assert error(SYNTHESES[name][0](unitary), unitary) < 1e-12, coordinates
 
 
-@pytest.mark.parametrize("name", ["sqisw", "b", "canonical"])
+@pytest.mark.parametrize("name", ["cx", "sqisw", "b", "canonical"])
 def test_close_to_the_boundary_of_the_weyl_chamber(name, rng):
     for exponent in range(2, 16):
         d = 10.0**-exponent
@@ -91,8 +90,30 @@ def test_close_to_the_boundary_of_the_weyl_chamber(name, rng):
             assert error(SYNTHESES[name][0](unitary), unitary) < 1e-11, coordinates
 
 
+def test_number_of_cx_gates(rng):
+    cost = SynthesisCost([CXGate()], [1.0])
+
+    def count(coordinates):
+        circuit = two_qubit_unitary_to_cx_circuit(dressed(coordinates))
+        controls = [circuit.find_bit(i.qubits[0]).index for i in circuit.data if len(i.qubits) == 2]
+        assert controls == [0] * int(cost(coordinates))
+        return len(controls)
+
+    assert count((0, 0, 0)) == 0
+    assert count(gates_ref.WEYL_COORDINATES["CNOT"]) == 1
+    for name, expected in (("iSWAP", 2), ("SQiSW", 2), ("B", 2), ("SWAP", 3), ("QFT", 3)):
+        assert count(gates_ref.WEYL_COORDINATES[name]) == expected, name
+    for _ in range(20):
+        x, y, z = random_chamber_point(rng)
+        assert count((x, y, z)) == 3
+        assert count((x, y, 0)) == 2
+    # The count follows the coordinates down to the tolerance; Qiskit's TwoQubitBasisDecomposer
+    # leaves out the third gate up to z of about 1e-8.
+    assert [count((0.6, 0.3, z)) for z in (1e-13, 1e-11, 1e-9, -1e-9)] == [2, 3, 3, 3]
+
+
 def test_number_of_sqisw_gates(rng):
-    count = lambda v: two_qubit_gates(two_qubit_unitary_to_sqisw_circuit(dressed(v)))
+    count = lambda v: two_qubit_unitary_to_sqisw_circuit(dressed(v)).num_nonlocal_gates()
     assert count((0, 0, 0)) == 0
     assert count(gates_ref.WEYL_COORDINATES["SQiSW"]) == 1
     for name, expected in (("CNOT", 2), ("iSWAP", 2), ("B", 2), ("ECP", 2), ("SWAP", 3), ("QFT", 3)):
@@ -103,7 +124,7 @@ def test_number_of_sqisw_gates(rng):
 
 
 def test_number_of_b_gates(rng):
-    count = lambda v: two_qubit_gates(two_qubit_unitary_to_b_circuit(dressed(v)))
+    count = lambda v: two_qubit_unitary_to_b_circuit(dressed(v)).num_nonlocal_gates()
     assert count((0, 0, 0)) == 0
     assert count(gates_ref.WEYL_COORDINATES["B"]) == 1
     for name in ("CNOT", "iSWAP", "SWAP", "SQiSW"):
@@ -116,7 +137,7 @@ def test_canonical_circuit_has_the_weyl_coordinates_in_units_of_half_pi(rng):
         unitary = dressed(random_chamber_point(rng))
         (gate,) = [i.operation for i in two_qubit_unitary_to_canonical_circuit(unitary) if i.operation.name == "can"]
         assert np.allclose(np.pi / 2 * np.array(gate.params), cartanq.weyl_coordinates(unitary), atol=1e-12)
-    assert two_qubit_gates(two_qubit_unitary_to_canonical_circuit(dressed((0, 0, 0)))) == 0
+    assert two_qubit_unitary_to_canonical_circuit(dressed((0, 0, 0))).num_nonlocal_gates() == 0
 
 
 def test_zzphase_sequences():
@@ -152,12 +173,12 @@ def test_custom_gate_set():
     targets = [cirq.testing.random_unitary(4) for _ in range(5)]
     targets += [dressed(v) for v in gates_ref.WEYL_COORDINATES.values()]
     for unitary in targets:
-        circuit = two_qubit_unitary_to_custom_circuit(unitary, gate_set, costs)
+        circuit = two_qubit_unitary_to_circuit(unitary, gate_set, costs)
         assert error(circuit, unitary) < 1e-11
     # CX is not symmetric: both orientations have to come out right.
     for unitary in (gates_ref.CNOT, gates_ref.SWAP @ gates_ref.CNOT @ gates_ref.SWAP):
-        circuit = two_qubit_unitary_to_custom_circuit(unitary, gate_set, costs)
-        assert two_qubit_gates(circuit) == 1
+        circuit = two_qubit_unitary_to_circuit(unitary, gate_set, costs)
+        assert circuit.num_nonlocal_gates() == 1
         assert error(circuit, unitary) < 1e-12
 
 
@@ -168,8 +189,8 @@ def test_custom_gate_set_keeps_the_gates_it_was_given():
     used = set()
     for _ in range(20):
         unitary = cirq.testing.random_unitary(4)
-        plain = two_qubit_unitary_to_custom_circuit(unitary, gate_set, costs)
-        named = two_qubit_unitary_to_custom_circuit(unitary, gate_set, costs, names)
+        plain = two_qubit_unitary_to_circuit(unitary, gate_set, costs)
+        named = two_qubit_unitary_to_circuit(unitary, gate_set, costs, names)
         assert max(error(plain, unitary), error(named, unitary)) < 1e-12
         kinds = [i.operation.name for i in plain.data if len(i.qubits) == 2]
         renamed = dict(zip(["rzz", "cx", "can"], names))
@@ -187,8 +208,8 @@ def test_custom_gate_set_ignores_accumulated_round_off():
     for _ in range(100):
         local = np.kron(cirq.testing.random_unitary(2), cirq.testing.random_unitary(2))
         unitary = local.conj().T @ gates_ref.CNOT @ gates_ref.CNOT @ local @ unitary
-    circuit = two_qubit_unitary_to_custom_circuit(unitary, [CXGate()], [1.0])
-    assert two_qubit_gates(circuit) == 1
+    circuit = two_qubit_unitary_to_circuit(unitary, [CXGate()], [1.0])
+    assert circuit.num_nonlocal_gates() == 1
     assert error(circuit, unitary) < 1e-12
 
 

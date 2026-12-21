@@ -2,17 +2,24 @@ import numpy as np
 import pytest
 from qiskit import QuantumCircuit, QuantumRegister, transpile
 from qiskit.circuit import Parameter
-from qiskit.circuit.library import iSwapGate
+from qiskit.circuit.library import CXGate, RZGate, RZZGate, SXGate, UGate, XGate, iSwapGate
 from qiskit.circuit.random import random_circuit, random_clifford_circuit
 from qiskit.quantum_info import Operator
 from qiskit.synthesis import synth_qft_full
-from qiskit.transpiler import CouplingMap
+from qiskit.transpiler import CouplingMap, InstructionProperties, PassManager, Target, passes
+from qiskit.transpiler.exceptions import TranspilerError
 
 from cartanq.basics import BGate, CanonicalGate, SQiSWGate
+from cartanq.synthesis import SynthesisCost
 from cartanq.transforms import rebase
+from cartanq.transforms.mapping import map_to_target
+from cartanq.utils import circuit_cost
 
+#: A target with the same gates on all qubits: a circuit need not be mapped for it.
+ANYWHERE = Target.from_configuration(["u", "sqisw"], custom_name_mapping={"sqisw": SQiSWGate()})
 REBASES = {
     "canonical": (rebase.rebase_to_canonical, {"u", "can"}),
+    "cx": (rebase.rebase_to_cx, {"u", "cx"}),
     "sqisw": (rebase.rebase_to_sqisw, {"u", "sqisw"}),
     "b": (rebase.rebase_to_b, {"u", "b"}),
     "zzphase": (rebase.rebase_to_zzphase, {"u", "rzz"}),
@@ -20,6 +27,7 @@ REBASES = {
         lambda qc: rebase.rebase_to_custom(qc, [iSwapGate().power(0.5), iSwapGate()], [0.75, 1.5]),
         {"u", "xx_plus_yy", "iswap"},
     ),
+    "target": (lambda qc: rebase.rebase_to_target(qc, ANYWHERE), {"u", "sqisw"}),
     "tk2": (rebase.rebase_to_tk2, {"u", "can"}),
     "optimize": (rebase.logical_optimize, {"u", "cx"}),
 }
@@ -184,3 +192,118 @@ def test_tket_circuits_are_accepted_and_not_modified():
     assert circuit == before
     with pytest.raises(TypeError, match="Qiskit or TKET"):
         rebase.rebase_to_tk2("circuit")
+
+
+ABC = [Parameter(name) for name in "abc"]
+RZZ = {
+    f"rzz_{k}": (RZZGate(np.pi / n), cost)
+    for k, (n, cost) in enumerate([(6, 1 / 3), (4, 1 / 2), (2, 1.0)])
+}
+#: Two-qubit gates of a device by their names in its target, with their durations.
+TARGET_GATES = {
+    "cx": {"cx": (CXGate(), 1.0)},
+    "sqisw": {"sqisw": (SQiSWGate(), 0.75)},
+    "b": {"berkeley": (BGate(), 1.0)},
+    "stab": {"cx": (CXGate(), 1.0), "iswap": (iSwapGate(), 1.5)},
+    "zzphase": RZZ,
+    "het": {**RZZ, "sqisw": (SQiSWGate(), 0.75), "iswap": (iSwapGate(), 1.5)},
+    "can": {"can_0": (CanonicalGate(*ABC), None)},
+}
+OWN_SYNTHESIS = {"cx", "sqisw", "b", "can"}  # the other gate sets need GULPS
+
+
+def make_target(gates, edges, single=(UGate(*ABC),)):
+    """A device with the two-qubit gates ``name: (gate, duration)`` on all ``edges``."""
+    size = max(max(edge) for edge in edges) + 1
+    target = Target(num_qubits=size)
+    for gate in single:
+        target.add_instruction(gate, {(qubit,): None for qubit in range(size)})
+    for name, (gate, duration) in gates.items():
+        properties = InstructionProperties(duration=duration)
+        target.add_instruction(gate, dict.fromkeys(edges, properties), name=name)
+    return target
+
+
+def in_basis(circuit, target):
+    """Whether Qiskit finds every gate of the circuit in the target, on its qubits."""
+    manager = PassManager([passes.GatesInBasis(target=target)])
+    manager.run(circuit)
+    return manager.property_set["all_gates_in_basis"]
+
+
+def two_qubit_gates(circuit):
+    """Names and qubits of the two-qubit gates."""
+    return [
+        (i.operation.name, tuple(circuit.find_bit(qubit).index for qubit in i.qubits))
+        for i in circuit.data
+        if len(i.qubits) == 2
+    ]
+
+
+@pytest.mark.parametrize("name", TARGET_GATES)
+def test_rebase_to_target_after_mapping(name):
+    if name not in OWN_SYNTHESIS:
+        pytest.importorskip("gulps")
+    gates = TARGET_GATES[name]
+    target = make_target(gates, CouplingMap.from_line(5).get_edges())
+    circuit = synth_qft_full(5, do_swaps=False)
+    cost = SynthesisCost([CXGate()], [1.0]) if name == "can" else None  # no durations to go by
+    mapped = map_to_target(circuit, target, cost=cost, seed=0, layout_trials=5)
+    result = rebase.rebase_to_target(mapped, target)
+    assert in_basis(result, target)
+    assert Operator.from_circuit(result).equiv(Operator(circuit))
+    if name != "can":  # the blocks cost what SynthesisCost says without synthesizing them
+        spent = sum(gates[gate][1] for gate, _ in two_qubit_gates(result))
+        expected = SynthesisCost.from_target(target, (0, 1))
+        blocks = rebase.rebase_to_canonical(mapped)
+        assert spent == pytest.approx(circuit_cost(blocks, expected)[0])
+
+
+@pytest.mark.parametrize("cx, sqisw", [((0, 1), (2, 1)), ((1, 0), (1, 2))])
+def test_rebase_to_target_follows_pairs_and_directions(cx, sqisw):
+    target = Target(num_qubits=3)
+    target.add_instruction(UGate(*ABC), {(qubit,): None for qubit in range(3)})
+    target.add_instruction(CXGate(), {cx: None})  # unlike √iSWAP, CX changes with its direction
+    target.add_instruction(SQiSWGate(), {sqisw: None})
+    circuit = QuantumCircuit(3, global_phase=0.4)
+    circuit.cx(0, 1)
+    circuit.rzz(0.3, 1, 2)
+    circuit.append(CanonicalGate(0.4, 0.3, -0.2), [1, 0])
+    circuit.h(1)
+    circuit.swap(2, 1)
+    circuit.cx(1, 0)
+    result = rebase.rebase_to_target(circuit, target)
+    assert set(two_qubit_gates(result)) == {("cx", cx), ("sqisw", sqisw)}
+    assert set(result.count_ops()) == {"u", "cx", "sqisw"}
+    assert in_basis(result, target)
+    assert_equal(result, circuit)
+
+
+def test_rebase_to_target_uses_the_single_qubit_gates_of_the_target():
+    circuit = QuantumCircuit(2, global_phase=0.2)
+    circuit.h(0)
+    circuit.cx(0, 1)
+    circuit.t(1)
+    circuit.append(CanonicalGate(0.4, 0.3, -0.2), [1, 0])
+    gates, edges = TARGET_GATES["sqisw"], [(0, 1), (1, 0)]
+    native = make_target(gates, edges, single=(RZGate(ABC[0]), SXGate(), XGate()))
+    result = rebase.rebase_to_target(circuit, native)
+    assert {"rz", "sx", "sqisw"} <= set(result.count_ops()) <= {"rz", "sx", "x", "sqisw"}
+    assert in_basis(result, native)
+    assert_equal(result, circuit)
+    bare = make_target(gates, edges, single=())  # Qiskit's pass fails on such a target
+    result = rebase.rebase_to_target(circuit, bare)
+    assert set(result.count_ops()) == {"u", "sqisw"}
+    assert_equal(result, circuit)
+
+
+def test_rebase_to_target_rejects_pairs_without_usable_gates():
+    circuit = QuantumCircuit(3)
+    circuit.cx(0, 2)
+    target = make_target(TARGET_GATES["sqisw"], [(0, 1), (1, 2)])
+    with pytest.raises(TranspilerError, match=r"on qubits \(0, 2\).*mapped first"):
+        rebase.rebase_to_target(circuit, target)
+    for gate in (RZZGate(ABC[0]), CanonicalGate(ABC[0], ABC[1], 0)):  # not every gate in one
+        target = make_target({"partial": (gate, None)}, [(0, 2)])
+        with pytest.raises(TranspilerError, match="neither"):
+            rebase.rebase_to_target(circuit, target)

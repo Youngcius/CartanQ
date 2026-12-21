@@ -9,7 +9,7 @@ from qiskit.passmanager import ConditionalController
 from qiskit.transpiler import CouplingMap, PassManager, Target, passes
 
 from ..rebase.isa import CanonicalSynthesis
-from .canopus import CanopusMapping
+from .canopus import _VF2_OPTIONS, CanopusMapping
 from .merge import AbsorbSwaps
 
 __all__ = ["map_to_target"]
@@ -22,7 +22,7 @@ def map_to_target(
     target: Target | CouplingMap,
     *,
     method: str = "canopus",
-    absorb: bool = False,
+    absorb: bool | None = None,
     cost: Callable | None = None,
     seed: int | None = None,
     layout_trials: int = 60,
@@ -33,9 +33,9 @@ def map_to_target(
     """Map a circuit onto a device.
 
     The circuit is first rebased to canonical and ``u`` gates, one two-qubit gate per block. The
-    result has these gates on neighboring qubits and the inserted SWAPs, which
-    :func:`absorb_swaps` merges into them. A function of :mod:`~cartanq.transforms.rebase` then
-    turns them into another gate set. ``result.layout`` tells where the qubits are, and
+    result has these gates on neighboring qubits, and the SWAPs that the mapping inserts: merged
+    into the gates, or explicit, see ``absorb``. A function of :mod:`~cartanq.transforms.rebase`
+    then turns them into another gate set. ``result.layout`` tells where the qubits are, and
     ``Operator.from_circuit(result)`` takes it into account.
 
     Parameters
@@ -46,7 +46,9 @@ def map_to_target(
         ``"canopus"`` for :class:`CanopusMapping`, ``"sabre"`` for Qiskit's ``SabreLayout``, which
         minimizes the number of SWAPs.
     absorb:
-        Whether to merge the SWAPs, as :func:`absorb_swaps` does.
+        Whether to merge the SWAPs into the other gates, as :func:`absorb_swaps` does. By default
+        with Canopus, which chooses its SWAPs for that, and not with SABRE. The SWAPs are explicit
+        in the result otherwise.
     cost, depth_driven:
         See :class:`CanopusSwap`; without effect on SABRE.
     seed, layout_trials, trials, iterations:
@@ -90,13 +92,15 @@ def map_to_target(
             layout_trials=layout_trials,
         )
         tasks += [  # as in Qiskit's preset pass managers: a layout without SWAPs, or else SABRE
-            passes.VF2Layout(coupling_map, seed=seed, call_limit=100_000),
+            passes.VF2Layout(coupling_map, seed=seed, **_VF2_OPTIONS),
             ConditionalController(embedding, condition=lambda p: p["layout"] is not None),
             ConditionalController(sabre, condition=lambda p: p["layout"] is None),
         ]
     else:
         raise ValueError(f"unknown method {method!r}; expected 'canopus' or 'sabre'")
     tasks.append(passes.FilterOpNodes(lambda node: getattr(node.op, "label", None) != _PROTECTION))
+    if absorb is None:
+        absorb = method == "canopus"
     if absorb:
         tasks += [
             AbsorbSwaps(),

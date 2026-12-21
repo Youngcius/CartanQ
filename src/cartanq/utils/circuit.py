@@ -1,25 +1,29 @@
-"""Helpers for circuits: the matrix of a Qiskit circuit and conversions between Qiskit and TKET.
+"""Helpers for circuits: the matrix and the cost of a Qiskit circuit, and conversions between Qiskit
+and TKET.
 
 TKET's TK2 gate is our :class:`~cartanq.basics.CanonicalGate`, with the same parameters. The
 conversions keep it as such, which a detour through OpenQASM would not do. They need the optional
 package pytket: ``pip install 'cartanq[tket]'``.
 
-Qiskit, pytket and :mod:`cartanq.basics` (which itself builds on ``cartanq.utils``) are imported inside
-the functions, because ``import cartanq`` loads this module but not Qiskit.
+Qiskit, pytket and the subpackages that build on ``cartanq.utils`` are imported inside the functions,
+because ``import cartanq`` loads this module but not Qiskit.
 """
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from math import pi
 from typing import TYPE_CHECKING
 
 import numpy as np
 
+from .weyl import weyl_coordinates
+
 if TYPE_CHECKING:
     import pytket
     from qiskit import QuantumCircuit
 
-__all__ = ["qc2mat", "qiskit_to_tket", "tket_to_qiskit"]
+__all__ = ["circuit_cost", "qc2mat", "qiskit_to_tket", "tket_to_qiskit"]
 
 # Gates with the same definition on both sides, up to a global phase that the conversions track:
 # TKET name -> (Qiskit name, number of parameters). TKET's parameters are in units of π.
@@ -57,6 +61,63 @@ def qc2mat(qc: QuantumCircuit) -> np.ndarray:
     from qiskit.quantum_info import Operator
 
     return Operator(qc).reverse_qargs().to_matrix()
+
+
+def circuit_cost(
+    circuit: QuantumCircuit, cost: Callable, absorb_swaps: bool = False
+) -> tuple[float, float]:
+    """Summed cost of the two-qubit gates of a circuit, and the longest path through them.
+
+    Single-qubit gates are free, and so are operations that are not gates, e.g. measurements and
+    barriers. Gates on three or more qubits have no cost: unroll them before, as the functions of
+    :mod:`~cartanq.transforms.rebase` do.
+
+    Parameters
+    ----------
+    cost:
+        Cost of two-qubit gates as a function of an array of Weyl coordinates in radians, e.g. a
+        :class:`~cartanq.synthesis.SynthesisCost` or :meth:`cartanq.AshN.duration`.
+    absorb_swaps:
+        Whether the circuit counts as :func:`~cartanq.transforms.mapping.absorb_swaps` leaves it:
+        with its SWAPs merged into other gates on the same pair, also past gates that commute. By
+        default every gate counts as it is, and a SWAP as a gate of its own.
+
+    Examples
+    --------
+    >>> from qiskit import QuantumCircuit
+    >>> from qiskit.circuit.library import CXGate
+    >>> from cartanq.synthesis import SynthesisCost
+    >>> circuit = QuantumCircuit(3)
+    >>> _ = circuit.cx(0, 1), circuit.cx(0, 2), circuit.swap(0, 1)
+    >>> cost = SynthesisCost([CXGate()], [1.0])
+    >>> circuit_cost(circuit, cost)
+    (5.0, 5.0)
+    >>> circuit_cost(circuit, cost, absorb_swaps=True)
+    (3.0, 3.0)
+    """
+    from qiskit.circuit import Gate
+    from qiskit.quantum_info import Operator
+
+    gates = [i for i in circuit.data if isinstance(i.operation, Gate) and len(i.qubits) > 1]
+    for gate in gates:
+        if len(gate.qubits) > 2:
+            raise ValueError(
+                f"gate '{gate.operation.name}' acts on {len(gate.qubits)} qubits: unroll it first"
+            )
+    if absorb_swaps:
+        from ..transforms.mapping import merge
+
+        circuit = merge.absorb_swaps(circuit)
+        gates = [i for i in circuit.data if isinstance(i.operation, Gate) and len(i.qubits) == 2]
+    if not gates:
+        return 0.0, 0.0
+    matrices = np.array([Operator(gate.operation).data for gate in gates])
+    costs = np.asarray(cost(weyl_coordinates(matrices)), dtype=float)
+    free = np.zeros(circuit.num_qubits)  # when each qubit has passed all its gates so far
+    for gate, step in zip(gates, costs, strict=True):
+        qubits = [circuit.find_bit(qubit).index for qubit in gate.qubits]
+        free[qubits] = free[qubits].max() + step
+    return float(costs.sum()), float(free.max())
 
 
 def qiskit_to_tket(qc: QuantumCircuit) -> pytket.Circuit:

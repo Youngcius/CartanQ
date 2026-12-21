@@ -8,13 +8,13 @@ from qiskit.circuit import Gate
 from qiskit.circuit.library import UnitaryGate
 from qiskit.quantum_info import Operator
 
-from ..utils.weyl import _check_unitary
+from ...utils.weyl import _check_unitary
 from ._layers import layered_circuit, split_circuit
 
-__all__ = ["two_qubit_unitary_to_custom_circuit"]
+__all__ = ["two_qubit_unitary_to_circuit"]
 
 
-def two_qubit_unitary_to_custom_circuit(
+def two_qubit_unitary_to_circuit(
     unitary: np.ndarray,
     gate_set: list[Gate],
     costs: list[float],

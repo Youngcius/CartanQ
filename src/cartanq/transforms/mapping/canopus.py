@@ -24,20 +24,25 @@ from qiskit.transpiler.exceptions import TranspilerError
 from ...synthesis.cost import SynthesisCost, _target_gates
 from ...utils.linalg import I2
 from ...utils.weyl import mirror_coordinates
-from .merge import _Block
+from ..optimize.commuting import _Block
 
 __all__ = ["CanopusMapping", "CanopusSwap"]
 
 _LOOKAHEAD = 20  # two-qubit gates behind the front layer that a SWAP is judged by
 _LOOKAHEAD_WEIGHT = 0.5
 _ATOL = 1e-12
+#: Options of Qiskit's ``VF2Layout``, which looks for a layout without SWAPs: the size of the
+#: search, and that it ends with the first such layout. Otherwise it goes on to compare them by
+#: the number of neighbors of their qubits, without end on a device larger than the circuit.
+_VF2_OPTIONS = {"call_limit": 5_000_000, "max_trials": 1}
 
 
 class CanopusSwap(TransformationPass):
     """Insert SWAPs where they cost least after synthesis.
 
     A SWAP next to a two-qubit gate on the same pair merges with it, so that its cost depends on
-    that gate and on the gate set of the device. The SWAPs are explicit in the result;
+    that gate and on the gate set of the device. The gate can be in front of the SWAP or behind
+    it, and gates that commute with it can be between them. The SWAPs are explicit in the result;
     :class:`AbsorbSwaps` and a synthesis pass merge them.
 
     Like ``SabreSwap`` this pass runs on physical circuits, i.e. after ``ApplyLayout``, and sets
@@ -241,8 +246,10 @@ class CanopusSwap(TransformationPass):
         for p, q, weight in pairs:
             partners[p].append((q, weight))
             partners[q].append((p, weight))
-        active = {p for pair in pairs[:num_front] for p in pair[:2]}
-        edges = [edge for edge in self._kind if edge[0] in active or edge[1] in active]
+        front = {}  # for the qubits of the front layer, the other qubit of their gate
+        for p, q, _ in pairs[:num_front]:
+            front[p], front[q] = q, p
+        edges = [edge for edge in self._kind if edge[0] in front or edge[1] in front]
         edges = [edge for edge in edges if not schedule.is_swapped(edge)] or edges
         now, scores = max(schedule.time), []
         for edge in edges:
@@ -252,7 +259,7 @@ class CanopusSwap(TransformationPass):
                 for partner, weight in partners[p]:
                     if partner != q:
                         change += weight * (there[partner] - here[partner])
-            cost, end = schedule.merged_swap(edge)
+            cost, end = schedule.planned_swap(edge, front, distance)
             scores.append(3 * change + 0.5 * cost + self._depth_weight * max(0, end - now))
         limit = min(scores) + 1e-8
         best = [edge for edge, score in zip(edges, scores, strict=True) if score < limit]
@@ -285,8 +292,18 @@ class _Circuit:
         self.num_predecessors = [0] * len(nodes)
         for successor in (k for successors in self.successors for k in successors):
             self.num_predecessors[successor] += 1
-        self.is_local = [isinstance(node.op, Gate) and len(node.qargs) == 1 for node in nodes]
+        # Single-qubit gates that a two-qubit gate can absorb, unlike those with a free parameter.
+        self.is_local = [
+            isinstance(node.op, Gate) and len(node.qargs) == 1 and not node.op.is_parameterized()
+            for node in nodes
+        ]
         self.axes = self._find_axes(nodes)
+        #: For every qubit its operations in order, without the single-qubit gates.
+        self.wires: list[list[int]] = [[] for _ in dag.qubits]
+        for k, qubits in enumerate(self.qubits):
+            if not self.is_local[k]:
+                for qubit in qubits:
+                    self.wires[qubit].append(k)
 
     def _find_axes(self, nodes: list[DAGOpNode]) -> list[frozenset[int]]:
         """Numbers for the axes of the gates that are rotations exp(-iθ P⊗Q).
@@ -303,7 +320,7 @@ class _Circuit:
             if isinstance(node.op, _AnalyzedGate):
                 axes[k] = node.op.axes
                 continue
-            if self.is_local[k] and not node.op.is_parameterized():
+            if self.is_local[k]:
                 frame, found = frames.get(qubits[0], (I2, []))
                 frames[qubits[0]] = (Operator(node.op).data @ frame, found)
                 continue
@@ -350,11 +367,18 @@ class _Schedule:
     def __init__(self, routing: CanopusSwap, circuit: _Circuit):
         self.routing = routing
         self.circuit = circuit
-        self.time = [0.0] * routing.coupling_map.size()  # when each physical qubit becomes free
+        size = routing.coupling_map.size()
+        self.time = [0.0] * size  # when each physical qubit becomes free
         self.total = 0.0
+        self.origin = list(range(size))  # the qubit of the circuit on each physical qubit
+        self.done = [0] * size  # per qubit of the circuit: how many of ``circuit.wires`` are placed
         # Edges whose last gate commutes with everything after it: the gate and the times at which
-        # the two qubits would be free without it. The gate is None for a SWAP.
-        self.open: dict[tuple[int, int], tuple[int | None, dict[int, float]]] = {}
+        # the two qubits would be free without it. A SWAP on the edge merges with this gate.
+        self.open: dict[tuple[int, int], tuple[int, dict[int, float]]] = {}
+        # Edges whose last gate is a SWAP that a later gate on the edge can still move back to:
+        # the time at which the SWAP ended, or None if it has merged with a gate before it, and
+        # for both qubits the axes that all gates on it since have in common, None without one.
+        self.swaps: dict[tuple[int, int], tuple[float | None, dict[int, frozenset | None]]] = {}
 
     def cost(self) -> tuple[float, float]:
         """The first number decides, the second breaks ties."""
@@ -362,51 +386,122 @@ class _Schedule:
         return cost[::-1] if self.routing.depth_driven else cost
 
     def place(self, k: int, qubits: tuple[int, ...]) -> None:
+        if self.circuit.is_local[k]:
+            return
+        for a in self.circuit.qubits[k]:
+            self.done[a] += 1
         if self.circuit.gates[k] is None:
-            if qubits and not self.circuit.is_local[k]:
+            if qubits:
                 self.open = {e: v for e, v in self.open.items() if not {*e} & {*qubits}}
+                self.swaps = {e: v for e, v in self.swaps.items() if not {*e} & {*qubits}}
                 free = max(self.time[p] for p in qubits)
                 for p in qubits:
                     self.time[p] = free
             return
         edge = (min(qubits), max(qubits))
-        cost = self.circuit.gates[k][1][self.routing._kind[edge]]
+        kind = self.routing._kind[edge]
+        _, gate, mirror = self.circuit.gates[k]
+        axes = self.circuit.axes[k]
+
+        end, between = self.swaps.pop(edge, (None, {}))
+        if end is not None and all(common is None or common & axes for common in between.values()):
+            # The gate commutes with all that has followed the SWAP: the two become one gate.
+            delay = mirror[kind] - self.routing._swap_cost[kind]
+            self.total += delay
+            if any(between.values()):  # these gates may wait for other qubits and not start earlier
+                delay = max(0.0, delay)
+            for p in edge:
+                self.time[p] += delay
+            for other, (_, times) in self.open.items():
+                for p in {*edge} & {*other}:
+                    times[p] += delay
+            return
+
+        cost = gate[kind]
         before = {p: self.time[p] for p in edge}
         for other, (last, times) in list(self.open.items()):
             shared = {*edge} & {*other}
             if len(shared) != 1:
                 continue
-            if last is None or self.circuit.axes[k].isdisjoint(self.circuit.axes[last]):
+            if axes.isdisjoint(self.circuit.axes[last]):
                 del self.open[other]
             else:
                 (p,) = shared
                 (q,) = {*edge} - shared
                 times[p] = max(times[p], before[q]) + cost
+        for other, (end, between) in list(self.swaps.items()):
+            for p in {*edge} & {*other}:
+                common = axes if between[p] is None else between[p] & axes
+                if end is None or not common:
+                    del self.swaps[other]
+                else:
+                    between[p] = common
         self.open[edge] = (k, before)
         self.time[edge[0]] = self.time[edge[1]] = max(before.values()) + cost
         self.total += cost
 
     def is_swapped(self, edge: tuple[int, int]) -> bool:
-        """Whether the last gate on an edge is a SWAP, so that another one would undo it."""
-        return edge in self.open and self.open[edge][0] is None
+        """Whether the last gate on both qubits of an edge is a SWAP, which another would undo."""
+        return edge in self.swaps and not any(self.swaps[edge][1].values())
 
     def merged_swap(self, edge: tuple[int, int]) -> tuple[float, float]:
         """Additional cost of a SWAP, and the time at which it ends."""
         kind = self.routing._kind[edge]
-        last, times = self.open.get(edge, (None, {}))
-        if last is None:
+        if edge not in self.open:
             swap = self.routing._swap_cost[kind]
             return swap, max(self.time[edge[0]], self.time[edge[1]]) + swap
+        last, times = self.open[edge]
         _, gate, mirror = self.circuit.gates[last]
         return mirror[kind] - gate[kind], max(times.values()) + mirror[kind]
+
+    def planned_swap(self, edge: tuple[int, int], front: dict, distance: list) -> tuple:
+        """Like :meth:`merged_swap`, for a SWAP that the search considers.
+
+        Without a gate in front of it to merge with, the SWAP may merge with one that follows. It
+        is counted on if it is certain: the next gate on the two qubits has nothing in front of
+        it but gates of the front layer, it commutes with them, and the SWAP makes them possible.
+        ``front`` has the other qubit of each gate of the front layer by its qubits, ``distance``
+        the distances on the device.
+        """
+        cost, end = self.merged_swap(edge)
+        p, q = edge
+        if (
+            edge in self.open
+            or (p in front and distance[q][front[p]] != 1)
+            or (q in front and distance[p][front[q]] != 1)
+        ):
+            return cost, end
+        circuit = self.circuit
+        following, between = [], []
+        for here in edge:
+            qubit = self.origin[here]
+            wire, index = circuit.wires[qubit], self.done[qubit]
+            if here in front:  # its gate is the next operation on this qubit
+                between.append(wire[index])
+                index += 1
+            if index == len(wire):
+                return cost, end
+            following.append(wire[index])
+        k = following[0]
+        if k != following[1] or not circuit.gates[k]:
+            return cost, end
+        if any(circuit.axes[k].isdisjoint(circuit.axes[other]) for other in between):
+            return cost, end
+        _, gate, mirror = circuit.gates[k]
+        kind = self.routing._kind[edge]
+        merged = mirror[kind] - gate[kind]
+        return merged, end - cost + merged
 
     def swap(self, p: int, q: int) -> None:
         edge = (min(p, q), max(p, q))
         cost, end = self.merged_swap(edge)
+        merged = edge in self.open
         self.total += cost
         self.time[p] = self.time[q] = end
+        self.origin[p], self.origin[q] = self.origin[q], self.origin[p]
         self.open = {e: v for e, v in self.open.items() if {*e}.isdisjoint(edge)}
-        self.open[edge] = (None, {})
+        self.swaps = {e: v for e, v in self.swaps.items() if {*e}.isdisjoint(edge)}
+        self.swaps[edge] = (None if merged else end, {p: None, q: None})
 
 
 class CanopusMapping(TransformationPass):
@@ -457,7 +552,7 @@ class CanopusMapping(TransformationPass):
             )
         outline = self._outline(dag)
         layouts = []
-        perfect = passes.VF2Layout(coupling_map, seed=self.seed, call_limit=100_000)
+        perfect = passes.VF2Layout(coupling_map, seed=self.seed, **_VF2_OPTIONS)
         perfect.run(dag)
         if perfect.property_set["layout"] is not None:  # no SWAPs needed
             layouts.append(perfect.property_set["layout"])

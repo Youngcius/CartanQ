@@ -8,7 +8,7 @@ from qiskit.quantum_info import Operator
 from qiskit.transpiler import Target
 
 from ..utils.weyl import _as_coordinates, canonicalize_coordinates, weyl_coordinates
-from .custom import _gulps_decomposer
+from .su4syn.generic import _gulps_decomposer
 
 __all__ = ["SynthesisCost"]
 

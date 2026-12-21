@@ -10,8 +10,8 @@ import numpy as np
 from qiskit import QuantumCircuit
 from qiskit.circuit.library import RYGate, RZGate
 
-from ..basics.gates import BGate
-from ..utils.weyl import canonical_decompose
+from ...basics.gates import BGate
+from ...utils.weyl import canonical_decompose
 from ._layers import Layer, dress, layered_circuit, merge_local
 
 __all__ = ["two_qubit_unitary_to_b_circuit"]

@@ -10,7 +10,6 @@ from __future__ import annotations
 import numpy as np
 from prettytable import PrettyTable
 from qiskit import QuantumCircuit
-from qiskit.circuit import Gate
 
 import cartanq
 from cartanq.transforms.rebase import (
@@ -20,7 +19,7 @@ from cartanq.transforms.rebase import (
     rebase_to_tk2,
     rebase_to_zzphase,
 )
-from cartanq.utils import equal_up_to_global_phase, qc2mat
+from cartanq.utils import circuit_cost, equal_up_to_global_phase, qc2mat
 
 REBASES = {
     "Canonical": rebase_to_canonical,
@@ -35,25 +34,6 @@ MAX_QUBITS_TO_VERIFY = 10
 
 def rule(title: str, width: int = 100) -> None:
     print(f"\n── {title} " + "─" * max(0, width - len(title) - 4))
-
-
-def two_qubit_gates(circuit: QuantumCircuit) -> list[tuple[Gate, list[int]]]:
-    return [
-        (instruction.operation, [circuit.find_bit(q).index for q in instruction.qubits])
-        for instruction in circuit.data
-        if isinstance(instruction.operation, Gate) and len(instruction.qubits) == 2
-    ]
-
-
-def durations(circuit: QuantumCircuit, scheme: cartanq.AshN) -> tuple[float, float]:
-    """Sum of the two-qubit gate durations and the longest path through them, in units of π/g."""
-    ready = np.zeros(circuit.num_qubits)
-    total = 0.0
-    for gate, qubits in two_qubit_gates(circuit):
-        time = float(scheme.duration(gate.to_matrix()))
-        ready[qubits] = ready[qubits].max() + time
-        total += time
-    return total / np.pi, ready.max() / np.pi
 
 
 def compare_gate_sets(circuit: QuantumCircuit, scheme: cartanq.AshN, draw: bool = True) -> None:
@@ -72,9 +52,9 @@ def compare_gate_sets(circuit: QuantumCircuit, scheme: cartanq.AshN, draw: bool 
         if draw:
             rule(f"{name} circuit")
             print(result)
-        total, path = durations(result, scheme)
+        total, path = (value / np.pi for value in circuit_cost(result, scheme.duration))
         same = "-" if not verify else "yes" if equal_up_to_global_phase(qc2mat(result), target, atol=1e-8) else "NO"
-        table.add_row([name, len(two_qubit_gates(result)), total, path, same])
+        table.add_row([name, result.num_nonlocal_gates(), total, path, same])
 
     print()
     print(table)

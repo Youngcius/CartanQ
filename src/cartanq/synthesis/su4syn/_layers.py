@@ -14,8 +14,8 @@ from qiskit.circuit.library import UGate
 from qiskit.quantum_info import Operator
 from qiskit.synthesis import OneQubitEulerDecomposer
 
-from ..utils.linalg import I2, PAULIS, SWAP
-from ..utils.weyl import KAKDecomposition, _decompose_near
+from ...utils.linalg import I2, PAULIS, SWAP
+from ...utils.weyl import KAKDecomposition, _decompose_near
 
 Layer = tuple[np.ndarray, np.ndarray]
 #: A two-qubit gate and the circuit qubits it acts on.

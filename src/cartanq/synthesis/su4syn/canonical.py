@@ -5,8 +5,8 @@ from __future__ import annotations
 import numpy as np
 from qiskit import QuantumCircuit
 
-from ..basics.gates import CanonicalGate
-from ..utils.weyl import canonical_decompose
+from ...basics.gates import CanonicalGate
+from ...utils.weyl import canonical_decompose
 from ._layers import layered_circuit, merge_local
 
 __all__ = ["two_qubit_unitary_to_canonical_circuit"]

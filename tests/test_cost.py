@@ -11,7 +11,7 @@ from cartanq.basics import BGate, CanonicalGate, SQiSWGate
 from cartanq.synthesis import (
     SynthesisCost,
     two_qubit_unitary_to_b_circuit,
-    two_qubit_unitary_to_custom_circuit,
+    two_qubit_unitary_to_circuit,
     two_qubit_unitary_to_sqisw_circuit,
     two_qubit_unitary_to_zzphase_circuit,
 )
@@ -74,7 +74,7 @@ def test_matches_the_synthesized_circuits_with_gulps(targets):
     gate_set, costs = [CanonicalGate(0.5, 0.3, 0.1), CanonicalGate(0.3, 0.2, -0.2)], [1.0, 0.8]
     model = SynthesisCost(gate_set, costs)
     for unitary in targets:
-        circuit = two_qubit_unitary_to_custom_circuit(unitary, gate_set, costs, ["1.0", "0.8"])
+        circuit = two_qubit_unitary_to_circuit(unitary, gate_set, costs, ["1.0", "0.8"])
         assert model(unitary) == pytest.approx(spent(circuit, lambda gate: float(gate.name)))
     assert model(gate_set[1].to_matrix()) == 0.8
     assert model(gate_set[1].to_matrix().conj()) > 0.8
