@@ -12,9 +12,7 @@ from ._layers import layered_circuit, merge_local
 __all__ = ["two_qubit_unitary_to_canonical_circuit"]
 
 
-def two_qubit_unitary_to_canonical_circuit(
-    unitary: np.ndarray, atol: float = 1e-12
-) -> QuantumCircuit:
+def two_qubit_unitary_to_canonical_circuit(unitary: np.ndarray, atol: float = 1e-12) -> QuantumCircuit:
     """Synthesize a two-qubit unitary into one ``CanonicalGate`` (none if it is local) and ``u`` gates.
 
     Parameters

@@ -7,8 +7,7 @@ passes an iSWAP to the other qubit, and everything passes a SWAP. This is the fr
 in ``G = (a1⊗a2) Can (b1⊗b2)`` once the canonical gate is fixed, and what synthesis makes of it
 is arbitrary. Here it is used to make single-qubit gates meet and vanish.
 
-The two-qubit gates stay as they are, so that a routed circuit stays routed. The reasons are in
-``docs/canonical_optimization.md``.
+The two-qubit gates stay as they are, so that a routed circuit stays routed.
 """
 
 from __future__ import annotations
@@ -57,6 +56,7 @@ class _Sites:
         self.around = around
 
     def count(self) -> int:
+        """Number of places that hold a gate other than the identity."""
         return sum(not _trivial(gate) for gate in self.gates)
 
     def sweep(self, forward: bool) -> None:

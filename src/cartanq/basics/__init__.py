@@ -3,6 +3,6 @@
 This subpackage imports Qiskit, so ``import cartanq`` does not load it.
 """
 
-from .gates import BGate, CanonicalGate, SQiSWGate
+from .gates import AshNGate, BGate, CanonicalGate, SQiSWGate
 
-__all__ = ["BGate", "CanonicalGate", "SQiSWGate"]
+__all__ = ["AshNGate", "BGate", "CanonicalGate", "SQiSWGate"]

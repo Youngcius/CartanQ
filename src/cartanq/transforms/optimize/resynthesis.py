@@ -15,22 +15,23 @@ from itertools import combinations
 import numpy as np
 from qiskit import QuantumCircuit
 from qiskit.circuit import Gate
-from qiskit.circuit.library import CXGate
+from qiskit.circuit.library import CXGate, CZGate
 from qiskit.converters import circuit_to_dag
 from qiskit.dagcircuit import DAGCircuit
 from qiskit.quantum_info import Operator
 from qiskit.transpiler import CouplingMap, PassManager, TransformationPass, passes
 from qiskit.transpiler.exceptions import TranspilerError
 
+from ...basics.gates import BGate, SQiSWGate
 from ...synthesis.su8syn import three_qubit_unitary_to_circuit
 from ...synthesis.su8syn._fit import CanonicalModel, gate_model
 from ...utils.circuit import circuit_cost
 from ...utils.weyl import weyl_coordinates
-from ...basics.gates import BGate, SQiSWGate
 from ..rebase.isa import (
     BSynthesis,
     CanonicalSynthesis,
     CXSynthesis,
+    CZSynthesis,
     SQiSWSynthesis,
     TwoQubitSynthesis,
     _block_passes,
@@ -75,7 +76,12 @@ def _two_qubit_synthesis(gate_set: list[Gate] | None, costs: list[float]) -> Tra
         return CanonicalSynthesis()
     if len(gate_set) == 1:
         matrix = Operator(gate_set[0]).data
-        own = ((CXGate(), CXSynthesis), (SQiSWGate(), SQiSWSynthesis), (BGate(), BSynthesis))
+        own = (
+            (CXGate(), CXSynthesis),
+            (CZGate(), CZSynthesis),
+            (SQiSWGate(), SQiSWSynthesis),
+            (BGate(), BSynthesis),
+        )
         for gate, synthesis in own:
             if np.allclose(matrix, Operator(gate).data, rtol=0, atol=1e-12):
                 return synthesis()
@@ -97,34 +103,12 @@ class ResynthesizeBlocks(TransformationPass):
     The blocks are those that Qiskit's ``CollectMultiQBlocks(max_block_size=3)`` has collected,
     which has to run before this pass. Each block on three qubits is synthesized anew from its
     matrix by :func:`~cartanq.synthesis.three_qubit_unitary_to_circuit`, with the gates of
-    ``gate_set``. The circuit found replaces the block only if it costs less than the block, both
-    as a two-qubit rebase to these gates leaves them; every other block stays as it is. Blocks
-    with the same matrix are synthesized once.
+    ``gate_set`` on the pairs of qubits on which the block has gates. The circuit found replaces
+    the block only if it costs less than the block, both as :attr:`synthesis`, the two-qubit
+    rebase to these gates, leaves them; every other block stays as it is. Blocks with the same
+    matrix are synthesized once.
 
-    A new circuit has two-qubit gates only on pairs of qubits on which its block has some. The
-    pass therefore adds no interaction between qubits, and a routed circuit stays routed.
-
-    Parameters
-    ----------
-    gate_set, costs:
-        The two-qubit gates of the new circuits and their costs: by default a canonical gate with
-        its three parameters free, and a cost of one for every gate. No other gate may have free
-        parameters, since nothing rebases the rest of a circuit to it. A block and its new circuit
-        are compared by the summed costs of their gates after a two-qubit rebase to the gate set,
-        which :attr:`synthesis` does: for one CX, √iSWAP or B gate their own synthesis, for any
-        other set that of :func:`~cartanq.transforms.rebase.rebase_to_custom`, which needs the
-        optional package gulps.
-    cost:
-        The cost of a two-qubit gate as a function of an array of Weyl coordinates in radians, by
-        which a block and its new circuit are compared instead, e.g.
-        :meth:`cartanq.AshN.duration` with canonical gates.
-    coupling_map:
-        A device whose connected pairs of qubits a new circuit may use, whether or not its block
-        does. Directions are ignored.
-    options:
-        ``tol``, ``max_gates``, ``window``, ``starts`` and ``seed`` of the function. ``tol`` is
-        1e-24 by default, at which a new circuit agrees with its block to about 1e-12. With a
-        larger one the pass also drops gates that are close to the identity.
+    The arguments are those of :func:`resynthesize_blocks`.
     """
 
     def __init__(
@@ -137,13 +121,10 @@ class ResynthesizeBlocks(TransformationPass):
         **options,
     ):
         super().__init__()
-        if gate_set is not None and len(gate_set) == 1:
-            if isinstance(gate_model(gate_set[0]), CanonicalModel):
-                gate_set = None  # a canonical gate with its three parameters free: the default
+        if gate_set is not None and len(gate_set) == 1 and isinstance(gate_model(gate_set[0]), CanonicalModel):
+            gate_set = None  # a canonical gate with its three parameters free: the default
         if gate_set is not None and any(gate.is_parameterized() for gate in gate_set):
-            raise ValueError(
-                "of the gates with free parameters, only a canonical gate has a two-qubit rebase"
-            )
+            raise ValueError("of the gates with free parameters, only a canonical gate has a two-qubit rebase")
         self.gate_set = gate_set
         self.coupling_map = coupling_map
         self.options = {"tol": _TOL, **options}
@@ -245,20 +226,21 @@ def resynthesize_blocks(
     gate_set, costs:
         The two-qubit gates of the result and their costs: by default a canonical gate with its
         three parameters free, and a cost of one for every gate. No other gate may have free
-        parameters. What the blocks leave is rebased as
-        by :func:`~cartanq.transforms.rebase.rebase_to_cx` and the like for one CX, √iSWAP or B
-        gate, and as by :func:`~cartanq.transforms.rebase.rebase_to_custom` for any other set,
-        which needs the optional package gulps.
+        parameters, since nothing rebases the rest of a circuit to it. One CX, CZ, √iSWAP or B gate
+        has a two-qubit synthesis of its own; any other set goes through
+        :func:`~cartanq.transforms.rebase.rebase_to_custom`, which needs the optional package
+        gulps.
     cost:
-        The cost by which a block and its new circuit are compared, as a function of Weyl
-        coordinates in radians, e.g. :meth:`cartanq.AshN.duration`. By default the summed
-        ``costs`` of the gates.
+        The cost by which a block and its new circuit are compared, as a function of an array of
+        Weyl coordinates in radians, e.g. :meth:`cartanq.AshN.duration` with canonical gates. By
+        default the summed ``costs`` of the gates.
     coupling_map:
         A device whose connected pairs of qubits the new circuits may use, whether or not their
-        blocks do; ``CouplingMap.from_full`` allows every pair.
+        blocks do; ``CouplingMap.from_full`` allows every pair. Directions are ignored.
     options:
-        ``tol``, ``max_gates``, ``window``, ``starts`` and ``seed`` of the search, see
-        :class:`ResynthesizeBlocks`.
+        ``tol``, ``max_gates``, ``window``, ``starts`` and ``seed`` of the search. ``tol`` is
+        1e-24 by default, at which a new circuit agrees with its block to about 1e-12; a larger
+        one also drops gates that are close to the identity.
 
     Examples
     --------

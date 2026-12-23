@@ -19,6 +19,7 @@ EXAMPLES = Path(__file__).resolve().parents[1] / "examples"
         ("ashn_tutorial", ["weylchamber"], 8),
         ("synthesis_tutorial", ["pylatexenc", "gulps"], 5),
         ("rebase_tutorial", ["pylatexenc", "gulps", "pytket"], 6),
+        ("routing_tutorial", ["pylatexenc"], 6),
     ],
 )
 def test_notebook_executes(name, requirements, expected_figures, tmp_path):

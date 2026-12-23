@@ -2,16 +2,17 @@ import numpy as np
 import pytest
 from qiskit import QuantumCircuit, transpile
 from qiskit.circuit import Parameter
-from qiskit.circuit.library import HGate, RYGate, RZGate, UnitaryGate, XGate, ZGate, iSwapGate
+from qiskit.circuit.library import CXGate, HGate, RYGate, RZGate, UnitaryGate, XGate, ZGate, iSwapGate
 from qiskit.quantum_info import Operator, random_unitary
 from qiskit.synthesis import synth_qft_full
 from qiskit.transpiler import CouplingMap, PassManager
 from qiskit.transpiler.passes import Optimize1qGatesDecomposition
 
 from cartanq.basics import CanonicalGate
+from cartanq.synthesis import SynthesisCost
 from cartanq.transforms.mapping import absorb_swaps
 from cartanq.transforms.optimize import MergeCommuting, MergeLocals, merge_commuting, merge_locals
-from cartanq.transforms.rebase import rebase_to_canonical
+from cartanq.transforms.rebase import rebase_to_canonical, rebase_to_cx
 from cartanq.utils import qc2mat
 
 
@@ -26,6 +27,20 @@ def pairs(circuit):
 
 def error(circuit, reference):
     return np.abs(qc2mat(circuit) - qc2mat(reference)).max()
+
+
+def free_times(circuit):
+    """When each qubit has passed its last two-qubit gate, in two-qubit gates."""
+    free = [0] * circuit.num_qubits
+    for instruction in circuit.data:
+        qubits = [circuit.find_bit(q).index for q in instruction.qubits]
+        if len(qubits) == 2:
+            free[qubits[0]] = free[qubits[1]] = max(free[q] for q in qubits) + 1
+    return free
+
+
+def depth(circuit):
+    return max(free_times(circuit))
 
 
 def test_neighbors_merge():
@@ -43,8 +58,8 @@ def test_a_gate_moves_past_gates_that_commute():
         # The rotations on (1, 2) and (0, 3) have the axis of the first gate on the shared qubit,
         # not that of the generic gate, or the other way round: only one of the two can move.
         circuit = QuantumCircuit(4)
-        gates = [lambda: circuit.rzz(0.7, 0, 1), lambda: circuit.rzz(0.5, 1, 2)]
-        gates += [lambda: circuit.rzz(0.3, 0, 3), lambda: circuit.ryy(0.4, 0, 1)]
+        gates = [lambda: circuit.rzz(0.7, 0, 1), lambda: circuit.rzz(0.5, 1, 2)]  # noqa: B023
+        gates += [lambda: circuit.rzz(0.3, 0, 3), lambda: circuit.ryy(0.4, 0, 1)]  # noqa: B023
         for gate in gates if later_moves else gates[::-1]:
             gate()
         assert len(pairs(rebase_to_canonical(circuit))) == 4
@@ -60,19 +75,20 @@ def test_two_gates_meet_between_the_gates_that_part_them():
     circuit.rzz(0.5, 1, 2)
     circuit.rxx(0.3, 0, 3)
     circuit.rxx(0.4, 0, 1)
-    result = merge_commuting(circuit)
+    result = merge_commuting(circuit, allow_deeper=True)
     assert pairs(result) == [(1, 2), (0, 1), (0, 3)]
     assert error(result, circuit) < 1e-12
+    assert len(pairs(merge_commuting(circuit))) == 4  # the gate on (0, 3) would wait for that on (1, 2)
 
     circuit = QuantumCircuit(4)
     circuit.rzz(0.7, 0, 1)
     circuit.rxx(0.3, 0, 3)  # the other order: now each stands in the way of the gate next to it
     circuit.rzz(0.5, 1, 2)
     circuit.rxx(0.4, 0, 1)
-    assert len(pairs(merge_commuting(circuit))) == 3  # as gates on disjoint qubits have no order
+    assert len(pairs(merge_commuting(circuit, allow_deeper=True))) == 3  # gates on disjoint qubits have no order
     circuit.rxx(0.3, 1, 3)
     circuit.rzz(0.7, 0, 1)
-    assert len(pairs(merge_commuting(circuit))) == 5
+    assert len(pairs(merge_commuting(circuit, allow_deeper=True))) == 5
 
 
 def test_single_qubit_gates_only_turn_the_axes():
@@ -118,10 +134,8 @@ def test_gates_that_are_not_rotations_stay():
 def test_includes_what_absorb_swaps_merges():
     circuit = synth_qft_full(6, do_swaps=False)
     edges = CouplingMap.from_line(6)
-    routed = transpile(
-        circuit, coupling_map=edges, basis_gates=["u", "cp", "swap"], seed_transpiler=3
-    )
-    result = merge_commuting(routed)
+    routed = transpile(circuit, coupling_map=edges, basis_gates=["u", "cp", "swap"], seed_transpiler=3)
+    result = merge_commuting(routed, allow_deeper=True)
     absorbed, adjacent = absorb_swaps(routed), rebase_to_canonical(routed)
     assert len(pairs(result)) <= len(pairs(absorbed)) < len(pairs(adjacent))
     assert Operator.from_circuit(result).equiv(Operator(circuit))
@@ -151,14 +165,69 @@ def test_random_circuits():
                 circuit.rz(rng.uniform(0, 6), a)
             else:
                 circuit.append(UnitaryGate(random_unitary(4, seed=rng)), [a, b])
-        result = merge_commuting(circuit)
+        result = merge_commuting(circuit, allow_deeper=True)
         absorbed = absorb_swaps(circuit)
         assert error(result, circuit) < 1e-11
         assert len(pairs(result)) <= len(pairs(absorbed))
         assert set(pairs(result)) <= set(pairs(circuit))
         assert set(result.count_ops()) <= {"u", "can"}
         saved += len(pairs(absorbed)) - len(pairs(result))
+
+        # By default no qubit waits longer than with only the neighbors merged, in the time of the cost
+        neighbors, careful = rebase_to_canonical(circuit), merge_commuting(circuit)
+        assert error(careful, circuit) < 1e-11
+        assert len(pairs(result)) <= len(pairs(careful)) <= len(pairs(neighbors))
+        assert all(a <= b for a, b in zip(free_times(careful), free_times(neighbors), strict=True))
+        over_cx = rebase_to_cx(merge_commuting(circuit, cost=SynthesisCost([CXGate()], [1.0])))
+        assert len(pairs(over_cx)) <= len(pairs(rebase_to_cx(circuit)))
+        assert all(a <= b for a, b in zip(free_times(over_cx), free_times(rebase_to_cx(circuit)), strict=True))
     assert saved > 0
+
+
+def test_no_qubit_waits_longer_by_default():
+    # A GHZ state and a QFT: the CX on a pair lets the phase gates on one qubit pass and the phase gate
+    # on that pair those on the other qubit, so that merged the two stand between gates that did not wait
+    # for each other.
+    circuit = QuantumCircuit(6)
+    circuit.h(5)
+    for qubit in range(5, 0, -1):
+        circuit.cx(qubit, qubit - 1)
+    circuit.compose(synth_qft_full(6, do_swaps=False), inplace=True)
+    neighbors, result = rebase_to_canonical(circuit), merge_commuting(circuit)
+    deeper = merge_commuting(circuit, allow_deeper=True)
+    assert len(pairs(deeper)) < len(pairs(result)) < len(pairs(neighbors))
+    assert depth(result) <= depth(neighbors) < depth(deeper)
+    assert all(a <= b for a, b in zip(free_times(result), free_times(neighbors), strict=True))
+    assert max(error(result, circuit), error(deeper, circuit)) < 1e-12
+
+
+def test_the_cost_tells_what_makes_a_qubit_wait():
+    # The gates of a W state: every CX passes a controlled rotation to the other gate on its pair. Merged,
+    # the two are one canonical gate but two CX gates, in front of the rotation that the CX has passed.
+    circuit = QuantumCircuit(6)
+    for qubit in range(5, 0, -1):
+        circuit.ry(-0.3 * qubit, qubit - 1)
+        circuit.cz(qubit, qubit - 1)
+        circuit.ry(0.3 * qubit, qubit - 1)
+    for qubit in range(5, 0, -1):
+        circuit.cx(qubit - 1, qubit)
+    cost = SynthesisCost([CXGate()], [1.0])
+    result = merge_commuting(circuit)
+    assert len(pairs(result)) < len(pairs(circuit)) and depth(result) <= depth(circuit)
+    assert len(pairs(rebase_to_cx(result))) == len(pairs(circuit)) and depth(rebase_to_cx(result)) > depth(circuit)
+    result = rebase_to_cx(merge_commuting(circuit, cost))
+    assert len(pairs(result)) <= len(pairs(circuit)) and depth(result) <= depth(circuit)
+    assert error(result, circuit) < 1e-12
+    result = rebase_to_cx(merge_commuting(circuit, cost, allow_deeper=True))
+    assert depth(result) > depth(circuit)
+
+    circuit = QuantumCircuit(3)  # the example of the docstring
+    circuit.cx(0, 1)
+    circuit.cz(1, 2)
+    circuit.cx(1, 0)
+    assert len(pairs(merge_commuting(circuit))) == 2
+    assert len(pairs(merge_commuting(circuit, cost))) == 3
+    assert len(pairs(merge_commuting(circuit, cost, allow_deeper=True))) == 2
 
 
 def test_nothing_moves_past_other_operations():
@@ -194,8 +263,9 @@ def two_qubit_gates(circuit):
         if len(i.qubits) == 2:
             qubits = tuple(circuit.find_bit(q).index for q in i.qubits)
             params = i.operation.params
-            key = tuple(np.round(np.asarray(params[0] if i.operation.name == "unitary" else params,
-                                            dtype=complex).ravel(), 9))
+            key = tuple(
+                np.round(np.asarray(params[0] if i.operation.name == "unitary" else params, dtype=complex).ravel(), 9)
+            )
             for q in qubits:
                 wires[q].append((i.operation.name, key, qubits))
     return wires

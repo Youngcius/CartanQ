@@ -68,9 +68,7 @@ def test_matches_the_synthesized_circuits_with_gulps(targets):
     model = SynthesisCost(RZZ_SET, costs)
     for unitary in targets:
         circuit = two_qubit_unitary_to_zzphase_circuit(unitary)
-        assert model(unitary) == pytest.approx(
-            spent(circuit, lambda gate: gate.params[0] * 2 / np.pi)
-        )
+        assert model(unitary) == pytest.approx(spent(circuit, lambda gate: gate.params[0] * 2 / np.pi))
     # A gate set that is not closed under complex conjugation: the sign of z matters.
     gate_set, costs = [CanonicalGate(0.5, 0.3, 0.1), CanonicalGate(0.3, 0.2, -0.2)], [1.0, 0.8]
     model = SynthesisCost(gate_set, costs)
@@ -86,9 +84,7 @@ def test_closed_forms_match_gulps(name, rng):
     decomposition = pytest.importorskip("gulps.decomposition")
     gate_set, costs = CLOSED_FORMS[name]
     gates = [UnitaryGate(gate.to_matrix()) for gate in gate_set]
-    points = np.concatenate(
-        [grid(), [cartanq.weyl_coordinates(random_unitary(4, rng)) for _ in range(200)]]
-    )
+    points = np.concatenate([grid(), [cartanq.weyl_coordinates(random_unitary(4, rng)) for _ in range(200)]])
     unitaries = [cartanq.canonical_unitary(*v) for v in points]
     expected = [cost for cost, _ in decomposition.GulpsDecomposer(gates, costs).select(unitaries)]
     assert np.allclose(SynthesisCost(gate_set, costs)(points), expected)
@@ -99,7 +95,7 @@ def test_closed_forms_do_not_need_gulps(monkeypatch):
     monkeypatch.setitem(sys.modules, "gulps.decomposition", None)
     for gate_set, costs in CLOSED_FORMS.values():
         assert SynthesisCost(gate_set, costs)(np.eye(4)) == 0
-    with pytest.raises(ImportError, match="GULPS 0.4"):
+    with pytest.raises(ImportError, match=r"GULPS 0\.4"):
         SynthesisCost(RZZ_SET, [1.0, 1.0, 1.0])
 
 

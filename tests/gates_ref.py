@@ -43,9 +43,7 @@ WEYL_COORDINATES: dict[str, tuple[float, float, float]] = {
     "QFT": (_PI / 4, _PI / 4, _PI / 8),
 }
 
-CNOT = np.array(
-    [[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 0, 1], [0, 0, 1, 0]], dtype=complex
-)
+CNOT = np.array([[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 0, 1], [0, 0, 1, 0]], dtype=complex)
 CZ = np.diag([1, 1, 1, -1]).astype(complex)
 #: Controlled-sqrt(X).
 CV = np.array(
@@ -57,9 +55,7 @@ CV = np.array(
     ],
     dtype=complex,
 )
-ISWAP = np.array(
-    [[1, 0, 0, 0], [0, 0, 1j, 0], [0, 1j, 0, 0], [0, 0, 0, 1]], dtype=complex
-)
+ISWAP = np.array([[1, 0, 0, 0], [0, 0, 1j, 0], [0, 1j, 0, 0], [0, 0, 0, 1]], dtype=complex)
 #: Square root of iSWAP.
 SQISW = np.array(
     [
@@ -95,9 +91,7 @@ B = canonical_unitary(*WEYL_COORDINATES["B"])
 #: The ECP gate.
 ECP = canonical_unitary(*WEYL_COORDINATES["ECP"])
 #: Two-qubit quantum Fourier transform.
-QFT2 = np.array(
-    [[1, 1, 1, 1], [1, 1j, -1, -1j], [1, -1, 1, -1], [1, -1j, -1, 1j]], dtype=complex
-) / 2
+QFT2 = np.array([[1, 1, 1, 1], [1, 1j, -1, -1j], [1, -1, 1, -1], [1, -1j, -1, 1j]], dtype=complex) / 2
 
 
 def fractional_gate(name: str, s: float) -> np.ndarray:

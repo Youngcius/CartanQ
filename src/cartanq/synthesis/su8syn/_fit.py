@@ -157,6 +157,7 @@ class Ansatz:
 
     @classmethod
     def random(cls, layers, rng: np.random.Generator) -> Ansatz:
+        """The gates of ``layers`` with random values for everything that is free."""
         ansatz = cls((), _rotation(rng.normal(size=(3, 3))), [])
         for model, qubits in layers:
             ansatz = ansatz.extended(model, qubits, rng)

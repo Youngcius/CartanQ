@@ -1,11 +1,10 @@
 import numpy as np
 import pytest
-from qiskit.circuit.library import CXGate, RZZGate, iSwapGate
+from qiskit.circuit.library import CXGate, CZGate, RZZGate, iSwapGate
 from qiskit.quantum_info import Operator
 
 import cartanq
 import gates_ref
-from conftest import round_off
 from cartanq.basics import CanonicalGate
 from cartanq.synthesis import (
     SynthesisCost,
@@ -13,15 +12,18 @@ from cartanq.synthesis import (
     two_qubit_unitary_to_canonical_circuit,
     two_qubit_unitary_to_circuit,
     two_qubit_unitary_to_cx_circuit,
+    two_qubit_unitary_to_cz_circuit,
     two_qubit_unitary_to_sqisw_circuit,
     two_qubit_unitary_to_zzphase_circuit,
 )
 from cartanq.synthesis.su4syn import _layers
 from cartanq.utils.linalg import random_unitary
+from conftest import round_off
 
 Q = np.pi / 4
 SYNTHESES = {
     "cx": (two_qubit_unitary_to_cx_circuit, {"u", "cx"}),
+    "cz": (two_qubit_unitary_to_cz_circuit, {"u", "cz"}),
     "sqisw": (two_qubit_unitary_to_sqisw_circuit, {"u", "sqisw"}),
     "b": (two_qubit_unitary_to_b_circuit, {"u", "b"}),
     "canonical": (two_qubit_unitary_to_canonical_circuit, {"u", "can"}),
@@ -78,7 +80,7 @@ def test_boundary_of_the_weyl_chamber(name, rng):
             assert error(SYNTHESES[name][0](unitary), unitary) < 1e-12, coordinates
 
 
-@pytest.mark.parametrize("name", ["cx", "sqisw", "b", "canonical"])
+@pytest.mark.parametrize("name", ["cx", "cz", "sqisw", "b", "canonical"])
 def test_close_to_the_boundary_of_the_weyl_chamber(name, rng):
     for exponent in range(2, 16):
         d = 10.0**-exponent
@@ -113,8 +115,21 @@ def test_number_of_cx_gates(rng):
     assert [count((0.6, 0.3, z)) for z in (1e-13, 1e-11, 1e-9, -1e-9)] == [2, 3, 3, 3]
 
 
+def test_cz_circuits_have_as_many_gates_as_cx_circuits(rng):
+    cost = SynthesisCost([CZGate()], [1.0])
+    points = [(0, 0, 0), (0.6, 0.3, 0), (0.6, 0.3, 1e-11), *gates_ref.WEYL_COORDINATES.values()]
+    points += [random_chamber_point(rng) for _ in range(20)]
+    for coordinates in points:
+        unitary = dressed(coordinates, rng)
+        count = two_qubit_unitary_to_cz_circuit(unitary).count_ops().get("cz", 0)
+        assert count == cost(coordinates), coordinates
+        assert count == two_qubit_unitary_to_cx_circuit(unitary).count_ops().get("cx", 0)
+
+
 def test_number_of_sqisw_gates(rng):
-    count = lambda v: two_qubit_unitary_to_sqisw_circuit(dressed(v, rng)).num_nonlocal_gates()
+    def count(v):
+        return two_qubit_unitary_to_sqisw_circuit(dressed(v, rng)).num_nonlocal_gates()
+
     assert count((0, 0, 0)) == 0
     assert count(gates_ref.WEYL_COORDINATES["SQiSW"]) == 1
     for name, expected in (("CNOT", 2), ("iSWAP", 2), ("B", 2), ("ECP", 2), ("SWAP", 3), ("QFT", 3)):
@@ -125,7 +140,9 @@ def test_number_of_sqisw_gates(rng):
 
 
 def test_number_of_b_gates(rng):
-    count = lambda v: two_qubit_unitary_to_b_circuit(dressed(v, rng)).num_nonlocal_gates()
+    def count(v):
+        return two_qubit_unitary_to_b_circuit(dressed(v, rng)).num_nonlocal_gates()
+
     assert count((0, 0, 0)) == 0
     assert count(gates_ref.WEYL_COORDINATES["B"]) == 1
     for name in ("CNOT", "iSWAP", "SWAP", "SQiSW"):
@@ -142,9 +159,13 @@ def test_canonical_circuit_has_the_weyl_coordinates_in_units_of_half_pi(rng):
 
 
 def test_zzphase_sequences(rng):
-    angles = lambda u: sorted(
-        round(i.operation.params[0] / np.pi, 6) for i in two_qubit_unitary_to_zzphase_circuit(u) if i.operation.name == "rzz"
-    )
+    def angles(u):
+        return sorted(
+            round(i.operation.params[0] / np.pi, 6)
+            for i in two_qubit_unitary_to_zzphase_circuit(u)
+            if i.operation.name == "rzz"
+        )
+
     assert angles(dressed((Q, 0, 0), rng)) == [0.5]
     assert angles(dressed((Q / 2, 0, 0), rng)) == [0.25]
     assert angles(dressed((Q / 3, 0, 0), rng)) == [round(1 / 6, 6)]
@@ -195,9 +216,7 @@ def test_custom_gate_set_keeps_the_gates_it_was_given(rng):
         assert max(error(plain, unitary), error(named, unitary)) < 1e-12
         kinds = [i.operation.name for i in plain.data if len(i.qubits) == 2]
         renamed = dict(zip(["rzz", "cx", "can"], names))
-        assert [i.operation.name for i in named.data if len(i.qubits) == 2] == [
-            renamed[kind] for kind in kinds
-        ]
+        assert [i.operation.name for i in named.data if len(i.qubits) == 2] == [renamed[kind] for kind in kinds]
         assert set(named.count_ops()) <= {"u", *names}
         used |= set(kinds)
     assert len(used) > 1
@@ -220,7 +239,7 @@ def test_rejects_non_unitary_matrices(name):
         SYNTHESES[name][0](2 * np.eye(4))
 
 
-@pytest.mark.parametrize("name", ["canonical", "cx"])
+@pytest.mark.parametrize("name", ["canonical", "cx", "cz"])
 @pytest.mark.parametrize("gate_name", [*gates_ref.WEYL_COORDINATES, "identity"])
 def test_round_off_does_not_change_the_circuit(name, gate_name, rng):
     """Named gates are on the boundary of the Weyl chamber, where the circuit is one of many."""

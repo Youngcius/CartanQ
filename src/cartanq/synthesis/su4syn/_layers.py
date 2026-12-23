@@ -50,9 +50,7 @@ def dress(target: KAKDecomposition, gate: Gate, middle: list[Layer]) -> list[Lay
     return [before, *middle, after]
 
 
-def layered_circuit(
-    unitary: np.ndarray, layers: list[Layer], gates: list[PlacedGate]
-) -> QuantumCircuit:
+def layered_circuit(unitary: np.ndarray, layers: list[Layer], gates: list[PlacedGate]) -> QuantumCircuit:
     """Circuit of the layers; its global phase is chosen to match ``unitary``."""
     circuit = QuantumCircuit(2)
     product = np.eye(4, dtype=complex)
@@ -94,10 +92,7 @@ def _rotation(vector: np.ndarray) -> np.ndarray:
 
 
 def _rotate(layers: list[Layer], angles: np.ndarray) -> list[Layer]:
-    return [
-        (_rotation(v[:3]) @ u1, _rotation(v[3:]) @ u2)
-        for (u1, u2), v in zip(layers, angles.reshape(-1, 6))
-    ]
+    return [(_rotation(v[:3]) @ u1, _rotation(v[3:]) @ u2) for (u1, u2), v in zip(layers, angles.reshape(-1, 6))]
 
 
 def _linearize(unitary: np.ndarray, layers: list[Layer], matrices: list[np.ndarray]):
@@ -118,9 +113,7 @@ def _linearize(unitary: np.ndarray, layers: list[Layer], matrices: list[np.ndarr
     )
 
 
-def _descend(
-    unitary: np.ndarray, layers: list[Layer], matrices: list[np.ndarray]
-) -> tuple[list[Layer], float]:
+def _descend(unitary: np.ndarray, layers: list[Layer], matrices: list[np.ndarray]) -> tuple[list[Layer], float]:
     """Levenberg-Marquardt iteration from ``layers``; returns the layers reached and their error."""
     error, residual, jacobian = _linearize(unitary, layers, matrices)
     damping = error
@@ -143,9 +136,7 @@ def _descend(
     return layers, error
 
 
-def refine(
-    unitary: np.ndarray, layers: list[Layer], gates: list[PlacedGate], *, attempts: int = 6
-) -> list[Layer]:
+def refine(unitary: np.ndarray, layers: list[Layer], gates: list[PlacedGate], *, attempts: int = 6) -> list[Layer]:
     """Adjust the single-qubit gates of an almost exact circuit until it equals ``unitary``.
 
     The result is never less accurate than the circuit passed in. At a vertex of the region that

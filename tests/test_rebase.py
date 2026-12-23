@@ -2,7 +2,16 @@ import numpy as np
 import pytest
 from qiskit import QuantumCircuit, QuantumRegister, transpile
 from qiskit.circuit import Parameter
-from qiskit.circuit.library import CXGate, RZGate, RZZGate, SXGate, UGate, XGate, iSwapGate
+from qiskit.circuit.library import (
+    CXGate,
+    CZGate,
+    RZGate,
+    RZZGate,
+    SXGate,
+    UGate,
+    XGate,
+    iSwapGate,
+)
 from qiskit.circuit.random import random_circuit, random_clifford_circuit
 from qiskit.quantum_info import Operator
 from qiskit.synthesis import synth_qft_full
@@ -12,9 +21,9 @@ from qiskit.transpiler.exceptions import TranspilerError
 from cartanq.basics import BGate, CanonicalGate, SQiSWGate
 from cartanq.synthesis import SynthesisCost
 from cartanq.transforms import rebase
-from cartanq.transforms.rebase.isa import _StableAngles
 from cartanq.transforms.mapping import map_to_target
 from cartanq.transforms.optimize import logical_optimize
+from cartanq.transforms.rebase.isa import _StableAngles
 from cartanq.utils import circuit_cost
 
 #: A target with the same gates on all qubits: a circuit need not be mapped for it.
@@ -22,6 +31,7 @@ ANYWHERE = Target.from_configuration(["u", "sqisw"], custom_name_mapping={"sqisw
 REBASES = {
     "canonical": (rebase.rebase_to_canonical, {"u", "can"}),
     "cx": (rebase.rebase_to_cx, {"u", "cx"}),
+    "cz": (rebase.rebase_to_cz, {"u", "cz"}),
     "sqisw": (rebase.rebase_to_sqisw, {"u", "sqisw"}),
     "b": (rebase.rebase_to_b, {"u", "b"}),
     "zzphase": (rebase.rebase_to_zzphase, {"u", "rzz"}),
@@ -30,8 +40,9 @@ REBASES = {
         {"u", "xx_plus_yy", "iswap"},
     ),
     "target": (lambda qc: rebase.rebase_to_target(qc, ANYWHERE), {"u", "sqisw"}),
-    "tk2": (lambda qc: logical_optimize(qc, synthesize_tk2=True), {"u", "can"}),
-    "optimize": (logical_optimize, {"u", "cx"}),
+    # logical_optimize may leave SWAP gates at the end, see test_logical_optimize_exchanges_qubits_only_if_allowed
+    "tk2": (lambda qc: logical_optimize(qc, synthesize_tk2=True), {"u", "can", "swap"}),
+    "optimize": (logical_optimize, {"u", "cx", "swap"}),
 }
 
 
@@ -157,10 +168,7 @@ def test_clifford_circuits(isa, gates, source):
         assert set(result.count_ops()) <= gates | {"sx", "s", "sdg", "z"}
         assert_equal(result, qc)
         if isa == "stab":  # one gate per canonical gate, two for SWAP
-            swaps = sum(
-                i.operation.name == "can" and np.allclose(i.operation.params, 0.5)
-                for i in canonical.data
-            )
+            swaps = sum(i.operation.name == "can" and np.allclose(i.operation.params, 0.5) for i in canonical.data)
             ops = result.count_ops()
             assert ops.get("cx", 0) + ops.get("iswap", 0) == canonical.count_ops()["can"] + swaps
 
@@ -186,6 +194,22 @@ def test_clifford_synthesis_rejects_other_gates():
         rebase.synthesize_clifford_circuit(qc, "iswap")
 
 
+def test_logical_optimize_exchanges_qubits_only_if_allowed():
+    pytest.importorskip("pytket")
+    for qc in (example(), *(random_circuit(4, 8, max_operands=3, seed=s) for s in range(3))):
+        for synthesize_tk2, two_qubit_gate in ((False, "cx"), (True, "can")):
+            result = logical_optimize(qc, synthesize_tk2=synthesize_tk2, allow_swaps=False)
+            assert set(result.count_ops()) <= {"u", two_qubit_gate}
+            assert_equal(result, qc)
+            # by default, what remains of the exchanges are SWAP gates with no other gate behind them
+            swapped = set()
+            for gate in logical_optimize(qc, synthesize_tk2=synthesize_tk2).data:
+                if gate.operation.name == "swap":
+                    swapped.update(gate.qubits)
+                else:
+                    assert swapped.isdisjoint(gate.qubits)
+
+
 def test_tket_circuits_are_accepted_and_not_modified():
     pytket = pytest.importorskip("pytket")
     circuit = pytket.Circuit(2).H(0).CX(0, 1).Rz(0.3, 1).CX(0, 1)
@@ -201,13 +225,11 @@ def test_tket_circuits_are_accepted_and_not_modified():
 
 
 ABC = [Parameter(name) for name in "abc"]
-RZZ = {
-    f"rzz_{k}": (RZZGate(np.pi / n), cost)
-    for k, (n, cost) in enumerate([(6, 1 / 3), (4, 1 / 2), (2, 1.0)])
-}
+RZZ = {f"rzz_{k}": (RZZGate(np.pi / n), cost) for k, (n, cost) in enumerate([(6, 1 / 3), (4, 1 / 2), (2, 1.0)])}
 #: Two-qubit gates of a device by their names in its target, with their durations.
 TARGET_GATES = {
     "cx": {"cx": (CXGate(), 1.0)},
+    "cz": {"cz": (CZGate(), 1.0)},
     "sqisw": {"sqisw": (SQiSWGate(), 0.75)},
     "b": {"berkeley": (BGate(), 1.0)},
     "stab": {"cx": (CXGate(), 1.0), "iswap": (iSwapGate(), 1.5)},
@@ -215,7 +237,7 @@ TARGET_GATES = {
     "het": {**RZZ, "sqisw": (SQiSWGate(), 0.75), "iswap": (iSwapGate(), 1.5)},
     "can": {"can_0": (CanonicalGate(*ABC), None)},
 }
-OWN_SYNTHESIS = {"cx", "sqisw", "b", "can"}  # the other gate sets need GULPS
+OWN_SYNTHESIS = {"cx", "cz", "sqisw", "b", "can"}  # the other gate sets need GULPS
 
 
 def make_target(gates, edges, single=(UGate(*ABC),)):

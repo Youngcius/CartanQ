@@ -17,7 +17,7 @@ from itertools import combinations
 import numpy as np
 from qiskit import QuantumCircuit
 from qiskit.circuit import Gate, Parameter
-from qiskit.circuit.library import CXGate, UGate
+from qiskit.circuit.library import CXGate, CZGate, UGate
 from qiskit.converters import circuit_to_dag
 from qiskit.dagcircuit import DAGCircuit
 from qiskit.quantum_info import Operator
@@ -31,6 +31,7 @@ from ...synthesis import (
     two_qubit_unitary_to_canonical_circuit,
     two_qubit_unitary_to_circuit,
     two_qubit_unitary_to_cx_circuit,
+    two_qubit_unitary_to_cz_circuit,
     two_qubit_unitary_to_sqisw_circuit,
     two_qubit_unitary_to_zzphase_circuit,
 )
@@ -42,6 +43,7 @@ from ...utils.weyl import canonical_decompose, canonicalize_coordinates
 __all__ = [
     "BSynthesis",
     "CXSynthesis",
+    "CZSynthesis",
     "CanonicalSynthesis",
     "SQiSWSynthesis",
     "TargetSynthesis",
@@ -53,6 +55,7 @@ __all__ = [
     "rebase_to_canonical",
     "rebase_to_custom",
     "rebase_to_cx",
+    "rebase_to_cz",
     "rebase_to_sqisw",
     "rebase_to_target",
     "rebase_to_zzphase",
@@ -61,6 +64,7 @@ __all__ = [
 #: Gates with a synthesis of their own. Every other set of gates goes through GULPS.
 _OWN_SYNTHESIS = (
     (CXGate(), two_qubit_unitary_to_cx_circuit),
+    (CZGate(), two_qubit_unitary_to_cz_circuit),
     (SQiSWGate(), two_qubit_unitary_to_sqisw_circuit),
     (BGate(), two_qubit_unitary_to_b_circuit),
 )
@@ -70,6 +74,7 @@ class _SynthesisPass(TransformationPass):
     """Replace every two-qubit gate by the circuit that :meth:`synthesize` returns for its matrix."""
 
     def synthesize(self, unitary: np.ndarray) -> QuantumCircuit:
+        """The circuit for a 4x4 unitary whose first tensor factor is qubit 0 of the circuit."""
         raise NotImplementedError
 
     def is_native(self, gate: Gate) -> bool:
@@ -109,6 +114,13 @@ class CXSynthesis(_SynthesisPass):
         return two_qubit_unitary_to_cx_circuit(unitary)
 
 
+class CZSynthesis(_SynthesisPass):
+    """Replace two-qubit gates by CZ gates."""
+
+    def synthesize(self, unitary):
+        return two_qubit_unitary_to_cz_circuit(unitary)
+
+
 class SQiSWSynthesis(_SynthesisPass):
     """Replace two-qubit gates by √iSWAP gates."""
 
@@ -145,11 +157,7 @@ class TwoQubitSynthesis(_SynthesisPass):
 
 def _connected(coupling_map: CouplingMap, qubits: list[int]) -> tuple:
     """The pairs of three qubits, by their position, that a device connects."""
-    return tuple(
-        (a, b)
-        for a, b in combinations(range(3), 2)
-        if coupling_map.distance(qubits[a], qubits[b]) == 1
-    )
+    return tuple((a, b) for a, b in combinations(range(3), 2) if coupling_map.distance(qubits[a], qubits[b]) == 1)
 
 
 class ThreeQubitSynthesis(TransformationPass):
@@ -300,9 +308,9 @@ def _canonical_name(target: Target, qubits: tuple[int, int]) -> str | None:
             continue
         for name in target.operation_names_for_qargs(pair):
             gate = target.operation_from_name(name)
-            if isinstance(gate, CanonicalGate) and len(set(gate.params)) == 3:
-                if all(isinstance(parameter, Parameter) for parameter in gate.params):
-                    return name
+            free = isinstance(gate, CanonicalGate) and len(set(gate.params)) == 3
+            if free and all(isinstance(parameter, Parameter) for parameter in gate.params):
+                return name
     return None
 
 
@@ -347,11 +355,9 @@ def _run_passes(qc: QuantumCircuit, *tasks) -> QuantumCircuit:
 class _StableAngles(TransformationPass):
     """Give every ``u`` gate the angles of :func:`~cartanq.utils.linalg.u_angles`.
 
-    Qiskit's ``Optimize1qGatesDecomposition`` leaves to round-off what a gate does not determine:
-    ``phi`` and ``lam`` separately where ``theta`` is 0 or π, and the sign of an angle ±π. It also
-    keeps gates that are the identity up to round-off. Two runs on circuits that differ by
-    round-off, as on some platforms two runs on the same circuit do, would then give circuits
-    that are not equal.
+    Qiskit's ``Optimize1qGatesDecomposition`` leaves to round-off what a gate does not determine
+    and keeps gates that are the identity up to round-off, so that circuits that differ by
+    round-off would not come out equal.
     """
 
     def run(self, dag: DAGCircuit) -> DAGCircuit:
@@ -395,6 +401,11 @@ def rebase_to_canonical(qc: QuantumCircuit) -> QuantumCircuit:
 def rebase_to_cx(qc: QuantumCircuit) -> QuantumCircuit:
     """Rebase a circuit to CX and ``u`` gates."""
     return _rebase(qc, CXSynthesis())
+
+
+def rebase_to_cz(qc: QuantumCircuit) -> QuantumCircuit:
+    """Rebase a circuit to CZ and ``u`` gates."""
+    return _rebase(qc, CZSynthesis())
 
 
 def rebase_to_sqisw(qc: QuantumCircuit) -> QuantumCircuit:
@@ -441,7 +452,7 @@ def rebase_to_target(qc: QuantumCircuit, target: Target) -> QuantumCircuit:
     them. The single-qubit gates are those of the target on the qubits for which Qiskit's
     ``Optimize1qGatesDecomposition`` finds a universal set among them, and ``u`` gates elsewhere.
 
-    Canonical gates and pairs that have CX, √iSWAP or B alone are synthesized as in the other
+    Canonical gates and pairs that have CX, CZ, √iSWAP or B alone are synthesized as in the other
     functions of this module. Every other set of gates needs the optional package gulps.
     """
     result = _rebase(qc, TargetSynthesis(target))

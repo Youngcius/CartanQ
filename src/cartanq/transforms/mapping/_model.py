@@ -39,9 +39,7 @@ class _EdgeCosts:
     kind and share their costs. ``target`` and ``cost`` are those of :class:`CanopusSwap`.
     """
 
-    def __init__(
-        self, edges: list[tuple[int, int]], target: Target | CouplingMap, cost: Callable | None
-    ):
+    def __init__(self, edges: list[tuple[int, int]], target: Target | CouplingMap, cost: Callable | None):
         if cost is not None:
             kinds = dict.fromkeys(edges, "cost")
             functions = {"cost": cost}
@@ -79,24 +77,18 @@ class _EdgeCosts:
                 key = node.op.analysis
             elif isinstance(node.op, Gate) and node.op.num_qubits == 2:
                 if node.op.is_parameterized():
-                    raise ValueError(
-                        f"cannot route gate '{node.op.name}' with unbound parameters by its cost"
-                    )
+                    raise ValueError(f"cannot route gate '{node.op.name}' with unbound parameters by its cost")
                 matrix = Operator(node.op).data
                 key = matrix.tobytes()
                 if key not in self._analyzed and key not in new:
                     new[key] = _Block((1, 0), matrix)  # Qiskit: the second qubit is first
             elif len(node.qargs) > 1 and not getattr(node.op, "_directive", False):
-                raise TranspilerError(
-                    f"cannot route '{node.op.name}' on {len(node.qargs)} qubits; unroll it first"
-                )
+                raise TranspilerError(f"cannot route '{node.op.name}' on {len(node.qargs)} qubits; unroll it first")
             keys.append(key)
         if new:
             gates = np.array([block.kak.coordinates for block in new.values()])
             mirrors = np.array([mirror_coordinates(*gate) for gate in gates])
-            values = [
-                np.stack([cost(gates), cost(mirrors)]) / self._unit for cost in self._functions
-            ]
+            values = [np.stack([cost(gates), cost(mirrors)]) / self._unit for cost in self._functions]
             for (key, block), costs in zip(new.items(), np.moveaxis(values, 2, 0), strict=True):
                 self._analyzed[key] = _Analysis(block, costs[:, 0].tolist(), costs[:, 1].tolist())
         return [self._analyzed[key] if isinstance(key, bytes) else key for key in keys]
@@ -130,8 +122,7 @@ class _Circuit:
             self.num_predecessors[successor] += 1
         # Single-qubit gates that a two-qubit gate can absorb, unlike those with a free parameter.
         self.is_local = [
-            isinstance(node.op, Gate) and len(node.qargs) == 1 and not node.op.is_parameterized()
-            for node in nodes
+            isinstance(node.op, Gate) and len(node.qargs) == 1 and not node.op.is_parameterized() for node in nodes
         ]
         self.axes = self._find_axes(nodes)
         #: For every qubit its operations in order, without the single-qubit gates.
@@ -170,7 +161,7 @@ class _Circuit:
                 frame, found = frames.get(qubit, (I2, []))
                 axis, local = block.rotation(i)
                 axis = frame.conj().T @ axis @ frame
-                for number, other, other_sine in found:
+                for number, other, other_sine in found:  # noqa: B007 (read after the loop)
                     if _rotations_commute(axis, sine, other, other_sine):
                         break
                 else:
@@ -227,6 +218,11 @@ class _Schedule:
         return cost[::-1] if self.depth_driven else cost
 
     def place(self, k: int, qubits: tuple[int, ...]) -> None:
+        """Count operation ``k`` of the circuit on the physical ``qubits``.
+
+        A two-qubit gate merges with a SWAP that is the last gate on its edge, if it commutes
+        with all that has followed the SWAP.
+        """
         if self.circuit.is_local[k]:
             return
         for a in self.circuit.qubits[k]:
@@ -334,6 +330,7 @@ class _Schedule:
         return merged, end - cost + merged
 
     def swap(self, p: int, q: int) -> None:
+        """Count a SWAP of the physical qubits ``p`` and ``q``, as :meth:`merged_swap` prices it."""
         edge = (min(p, q), max(p, q))
         cost, end = self.merged_swap(edge)
         merged = edge in self.open

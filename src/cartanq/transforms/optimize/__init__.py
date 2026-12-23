@@ -3,7 +3,8 @@
 These keep every gate on its qubits, for circuits before or after routing:
 
 * :func:`merge_commuting`, :class:`MergeCommuting`: one canonical gate for the gates on the same
-  pair of qubits, also if gates that commute with them are in between;
+  pair of qubits, also if gates that commute with them are in between, by default only where
+  that delays no qubit;
 * :func:`absorb_swaps`, :class:`AbsorbSwaps`: the same where one of the two gates is a SWAP, for
   the SWAPs of a routed circuit;
 * :func:`merge_locals`, :class:`MergeLocals`: fewer single-qubit gates, by moving them through the

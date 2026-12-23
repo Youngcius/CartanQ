@@ -1,0 +1,15 @@
+# <name of the QASM file>: <name of the circuit in MQT Bench>
+adder: cdkm_ripple_carry_adder
+ae: ae
+copula: bmw_quark_copula
+graphstate: graphstate
+grover: grover
+hhl: hhl
+multiplier: multiplier
+qaoa: qaoa
+qft: qft
+qpe: qpeexact
+qwalk: qwalk
+rand: randomcircuit
+vqe: vqe_su2
+wstate: wstate

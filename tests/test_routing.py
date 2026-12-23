@@ -133,9 +133,7 @@ def test_a_layout_without_swaps_is_found(options):
     for a, b in ((3, 0), (0, 5), (5, 1), (1, 4), (4, 2)):
         circuit.cx(a, b)
     for seed in range(3):
-        result = map_to_target(
-            circuit, CouplingMap.from_grid(2, 3), seed=seed, absorb=False, **options
-        )
+        result = map_to_target(circuit, CouplingMap.from_grid(2, 3), seed=seed, absorb=False, **options)
         assert "swap" not in result.count_ops()
         assert Operator.from_circuit(result).equiv(Operator(circuit))
 
@@ -255,8 +253,7 @@ def test_samples_of_a_mapped_circuit(options):
     circuit.measure_all()
     mapped = map_to_target(circuit, CouplingMap.from_line(6), seed=4, **options)
     expected, found = (
-        job.data.meas.get_counts()
-        for job in StatevectorSampler(seed=0).run([circuit, mapped], shots=50).result()
+        job.data.meas.get_counts() for job in StatevectorSampler(seed=0).run([circuit, mapped], shots=50).result()
     )
     assert expected == found
 
@@ -271,9 +268,7 @@ def test_layout_survives_a_rebase():
 
 def test_costs_come_from_the_target():
     # A CX is cheapest on the last edge, which has an iSWAP gate in addition.
-    target = line_target(
-        4, (CXGate(), [300e-9, 200e-9, 80e-9]), (iSwapGate(), [False, False, 50e-9])
-    )
+    target = line_target(4, (CXGate(), [300e-9, 200e-9, 80e-9]), (iSwapGate(), [False, False, 50e-9]))
     cx, iswap = CXGate().to_matrix(), iSwapGate().to_matrix()
     for edge, expected in (((0, 1), (300, 600)), ((2, 1), (200, 400)), ((2, 3), (80, 50))):
         cost = SynthesisCost.from_target(target, edge)
@@ -297,9 +292,7 @@ def test_pulse_durations_as_costs():
     scheme = cartanq.AshN(cartanq.xy_coupling(1.0))
     circuit, device = synth_qft_full(6, do_swaps=False), CouplingMap.from_grid(2, 3)
     for depth_driven in (False, True):
-        mapped = map_to_target(
-            circuit, device, cost=scheme.duration, seed=0, depth_driven=depth_driven, **FAST
-        )
+        mapped = map_to_target(circuit, device, cost=scheme.duration, seed=0, depth_driven=depth_driven, **FAST)
         assert Operator.from_circuit(mapped).equiv(Operator(circuit))
 
 
@@ -348,9 +341,7 @@ def test_rejects_what_it_cannot_map():
         CanopusMapping(device)
     with pytest.raises(ValueError, match="without parameters"):
         target = Target(num_qubits=2)
-        target.add_instruction(
-            cartanq.basics.CanonicalGate(*(Parameter(name) for name in "abc")), {(0, 1): None}
-        )
+        target.add_instruction(cartanq.basics.CanonicalGate(*(Parameter(name) for name in "abc")), {(0, 1): None})
         CanopusMapping(target)
     with pytest.raises(ValueError, match="positive"):
         CanopusMapping(device, CX_COST, trials=0)

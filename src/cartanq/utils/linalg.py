@@ -68,9 +68,7 @@ YY = np.kron(Y, Y)
 ZZ = np.kron(Z, Z)
 PAULI_PAIRS = (XX, YY, ZZ)
 
-SWAP = np.array(
-    [[1, 0, 0, 0], [0, 0, 1, 0], [0, 1, 0, 0], [0, 0, 0, 1]], dtype=complex
-)
+SWAP = np.array([[1, 0, 0, 0], [0, 0, 1, 0], [0, 1, 0, 0], [0, 0, 0, 1]], dtype=complex)
 
 
 def canonical_unitary(x: float, y: float, z: float) -> np.ndarray:
@@ -139,9 +137,7 @@ def to_su2(matrix: np.ndarray) -> np.ndarray:
 
     Both ``u`` and ``-u`` qualify. The first of ``Re u[0, 0]``, ``Im u[0, 0]``, ``Re u[1, 0]``
     and ``Im u[1, 0]`` that is not negligible is made positive, so that round-off in the input
-    cannot change the sign. A plain ``m / sqrt(det m)`` does not have this property: where
-    ``det m`` is negative, the sign of its round-off-sized imaginary part selects the branch
-    of the square root.
+    cannot change the sign.
     """
     u = matrix / np.sqrt(scipy.linalg.det(matrix))
     for component in (u[0, 0].real, u[0, 0].imag, u[1, 0].real, u[1, 0].imag):
@@ -165,12 +161,9 @@ def u_angles(unitary: np.ndarray) -> tuple[float, float, float, float]:
 
         U(θ, φ, λ) = [[cos(θ/2), -e^{iλ} sin(θ/2)], [e^{iφ} sin(θ/2), e^{i(φ+λ)} cos(θ/2)]]
 
-    A matrix does not always determine the angles: only ``φ + λ`` matters where ``θ = 0`` and
-    only ``φ - λ`` where ``θ = π``, and an angle of π is as good as -π. Here ``φ = 0`` in the
-    first case and ``λ = 0`` in the second, ``φ`` and ``λ`` lie in ``(-π, π]``, and angles below
-    1e-13 are zero. Round-off in the matrix then cannot pick other angles or turn a zero into
-    a small number. Qiskit compares the parameters of gates with a relative tolerance, for which
-    circuits made with these angles from matrices that differ by round-off are equal.
+    Where the matrix leaves the angles open, they are fixed so that round-off cannot change them:
+    ``φ = 0`` where ``θ = 0``, ``λ = 0`` where ``θ = π``, ``φ`` and ``λ`` lie in ``(-π, π]``, and
+    angles below 1e-13 are zero.
     """
     a, b, c, d = (complex(entry) for entry in np.asarray(unitary).ravel())
     theta = 2 * math.atan2(abs(c), abs(a))
@@ -282,9 +275,7 @@ def normalize_hamiltonian(hamiltonian: np.ndarray) -> NormalForm:
     if not np.allclose(h, h.conj().T, atol=1e-9 * max(1.0, np.abs(h).max()), rtol=0):
         raise ValueError("Hamiltonian is not Hermitian")
 
-    pauli = np.array(
-        [[np.vdot(np.kron(p, q), h).real / 4 for q in _PAULI_BASIS] for p in _PAULI_BASIS]
-    )
+    pauli = np.array([[np.vdot(np.kron(p, q), h).real / 4 for q in _PAULI_BASIS] for p in _PAULI_BASIS])
     offset = float(pauli[0, 0])
     h1 = sum(coef * p for coef, p in zip(pauli[1:, 0], PAULIS))
     h2 = sum(coef * p for coef, p in zip(pauli[0, 1:], PAULIS))

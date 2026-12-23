@@ -30,3 +30,43 @@ where = ["src"]
 testpaths = ["tests"]
 pythonpath = ["src"]
 addopts = "-ra"
+
+# ruff: `ruff check src tests` for lint, `ruff format src tests` for style; the settings follow those of canopus
+[tool.ruff]
+src = ["src", "tests"]
+line-length = 120
+target-version = "py310"
+# the package and its tests only: scripts, notebooks and material from elsewhere stay as they are
+extend-exclude = ["related", "experiments", "examples", "benchmarks", "docs", "*.ipynb"]
+
+[tool.ruff.lint]
+select = [
+    "E",    # pycodestyle errors
+    "W",    # pycodestyle warnings
+    "F",    # pyflakes
+    "I",    # isort
+    "UP",   # pyupgrade
+    "B",    # flake8-bugbear
+    "C4",   # flake8-comprehensions
+    "SIM",  # flake8-simplify
+    "RUF",  # ruff-specific
+]
+ignore = [
+    "E501",    # line length is enforced by the formatter, not the linter
+    "B008",    # function calls in argument defaults, common in qiskit code
+    "B905",    # zip() without strict=: what is zipped here has the same length by construction
+    "RUF022",  # the lists __all__ are grouped by topic, not sorted
+]
+# Greek letters of the formulas in docstrings and comments
+allowed-confusables = ["α", "γ", "σ"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**/*.py" = ["E402", "F401"]
+"**/__init__.py" = ["F401", "F403"]
+
+[tool.ruff.format]
+quote-style = "double"
+indent-style = "space"
+line-ending = "lf"
+# examples in docstrings keep the layout in which they were written, e.g. their aligned comments
+docstring-code-format = false

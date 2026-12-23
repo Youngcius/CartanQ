@@ -3,9 +3,9 @@ import pytest
 from scipy.linalg import det
 
 import cartanq
-from conftest import round_off
 from cartanq.utils.linalg import SWAP, random_unitary
 from cartanq.utils.weyl import _decompose_near
+from conftest import round_off
 
 PI = np.pi
 
@@ -82,9 +82,7 @@ def test_canonicalize_coordinates_preserves_the_gate_class(rng):
     assert canonical.shape == raw.shape
     for before, after in zip(raw, canonical):
         assert cartanq.in_weyl_chamber(after, atol=1e-11)
-        assert np.allclose(
-            cartanq.weyl_coordinates(cartanq.canonical_unitary(*before)), after, atol=1e-11
-        )
+        assert np.allclose(cartanq.weyl_coordinates(cartanq.canonical_unitary(*before)), after, atol=1e-11)
     # Points of the chamber are left alone.
     assert np.allclose(cartanq.canonicalize_coordinates(canonical), canonical, atol=1e-14)
 
@@ -121,8 +119,16 @@ def test_mirror_coordinates_describe_swap_times_gate(rng):
 
 def test_mirror_coordinates_stay_in_the_chamber_on_its_boundary():
     """Targets with z = 0 are mirrored onto the face x = π/4, where z >= 0."""
-    for coordinates in [(0, 0, 0), (PI / 8, 0, 0), (PI / 8, PI / 8, 0), (0.5, 0.2, 0), (0.3, 0.3, -0.3),
-                        (0.3, 0.3, 0.3), (PI / 4, 0.2, 0.1), (PI / 4, PI / 4, 0)]:
+    for coordinates in [
+        (0, 0, 0),
+        (PI / 8, 0, 0),
+        (PI / 8, PI / 8, 0),
+        (0.5, 0.2, 0),
+        (0.3, 0.3, -0.3),
+        (0.3, 0.3, 0.3),
+        (PI / 4, 0.2, 0.1),
+        (PI / 4, PI / 4, 0),
+    ]:
         mirrored = cartanq.mirror_coordinates(*coordinates)
         assert cartanq.in_weyl_chamber(mirrored)
         expected = cartanq.weyl_coordinates(SWAP @ cartanq.canonical_unitary(*coordinates))
@@ -149,7 +155,10 @@ def test_mirror_coordinates_next_to_the_face_use_its_representative():
     # The tolerance is the one of weyl_coordinates.
     gate = SWAP @ cartanq.canonical_unitary(0.6, 0.3, 1e-9)
     assert np.allclose(
-        cartanq.mirror_coordinates(0.6, 0.3, 1e-9, atol=1e-8), cartanq.weyl_coordinates(gate, atol=1e-8), atol=1e-14, rtol=0
+        cartanq.mirror_coordinates(0.6, 0.3, 1e-9, atol=1e-8),
+        cartanq.weyl_coordinates(gate, atol=1e-8),
+        atol=1e-14,
+        rtol=0,
     )
     assert cartanq.mirror_coordinates(0.6, 0.3, 1e-9, atol=1e-8)[2] > 0 > cartanq.mirror_coordinates(0.6, 0.3, 1e-9)[2]
 

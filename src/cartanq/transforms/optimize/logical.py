@@ -27,7 +27,7 @@ def _apply_passes(circuit: Circuit, *passes) -> Circuit:
 
     if isinstance(circuit, QuantumCircuit):
         result = tket_to_qiskit(_apply_passes(qiskit_to_tket(circuit), *passes))
-        result._layout = circuit._layout  # the passes leave the qubits in place
+        result._layout = circuit._layout  # the result is the same unitary on the same qubits
         return result
     if not isinstance(circuit, pytket.Circuit):
         raise TypeError(f"expected a Qiskit or TKET circuit, got {type(circuit).__name__}")
@@ -37,7 +37,7 @@ def _apply_passes(circuit: Circuit, *passes) -> Circuit:
     return circuit
 
 
-def logical_optimize(circuit: Circuit, synthesize_tk2: bool = False) -> Circuit:
+def logical_optimize(circuit: Circuit, synthesize_tk2: bool = False, allow_swaps: bool = True) -> Circuit:
     """Optimize a circuit with TKET's ``FullPeepholeOptimise``.
 
     Takes and returns a circuit of either Qiskit or TKET. The optimization also resynthesizes
@@ -52,15 +52,17 @@ def logical_optimize(circuit: Circuit, synthesize_tk2: bool = False) -> Circuit:
         The two-qubit gates of the result: CX by default, canonical gates (TKET's TK2) if true.
         The single-qubit gates are ``u`` (TK1) gates in both cases. With canonical gates, Clifford
         circuits keep Clifford single-qubit gates.
+    allow_swaps:
+        Whether TKET may exchange two qubits instead of applying gates, as it does by default.
     """
     from pytket import OpType
     from pytket.passes import DecomposeBoxes, FullPeepholeOptimise, SynthesiseTK
 
     if synthesize_tk2:
         optimization = [
-            FullPeepholeOptimise(allow_swaps=False, target_2qb_gate=OpType.TK2),
+            FullPeepholeOptimise(allow_swaps=allow_swaps, target_2qb_gate=OpType.TK2),
             SynthesiseTK(),
         ]
     else:
-        optimization = [FullPeepholeOptimise(allow_swaps=False)]
+        optimization = [FullPeepholeOptimise(allow_swaps=allow_swaps)]
     return _apply_passes(circuit, DecomposeBoxes(), *optimization)

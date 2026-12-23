@@ -33,7 +33,8 @@ def rotation(circuit, tx, a, b):
 def test_swap_next_to_a_gate():
     for order in (1, -1):
         circuit = QuantumCircuit(2, global_phase=0.4)
-        operations = [lambda: circuit.cp(0.7, 0, 1), lambda: circuit.ry(0.3, 1), lambda: circuit.swap(0, 1)]
+        # The functions are called before the loop goes on to its next circuit.
+        operations = [lambda: circuit.cp(0.7, 0, 1), lambda: circuit.ry(0.3, 1), lambda: circuit.swap(0, 1)]  # noqa: B023
         for operation in operations[::order]:
             operation()
         result = absorb_swaps(circuit)
@@ -152,9 +153,7 @@ def test_rejects_unbound_parameters():
 def test_routed_circuit_keeps_its_layout():
     circuit = synth_qft_full(5, do_swaps=False)
     edges = CouplingMap.from_line(5)
-    routed = transpile(
-        circuit, coupling_map=edges, basis_gates=["u", "cp", "swap"], seed_transpiler=3
-    )
+    routed = transpile(circuit, coupling_map=edges, basis_gates=["u", "cp", "swap"], seed_transpiler=3)
     result = absorb_swaps(routed)
     assert Operator.from_circuit(result).equiv(Operator(circuit))
     allowed = {tuple(sorted(edge)) for edge in edges.get_edges()}

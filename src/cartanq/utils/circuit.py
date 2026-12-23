@@ -63,14 +63,12 @@ def qc2mat(qc: QuantumCircuit) -> np.ndarray:
     return Operator(qc).reverse_qargs().to_matrix()
 
 
-def circuit_cost(
-    circuit: QuantumCircuit, cost: Callable, absorb_swaps: bool = False
-) -> tuple[float, float]:
+def circuit_cost(circuit: QuantumCircuit, cost: Callable, absorb_swaps: bool = False) -> tuple[float, float]:
     """Summed cost of the two-qubit gates of a circuit, and the longest path through them.
 
     Single-qubit gates are free, and so are operations that are not gates, e.g. measurements and
-    barriers. Gates on three or more qubits have no cost: unroll them before, as the functions of
-    :mod:`~cartanq.transforms.rebase` do.
+    barriers. Gates on three or more qubits have no cost and raise ``ValueError``: unroll them
+    before, as the functions of :mod:`~cartanq.transforms.rebase` do.
 
     Parameters
     ----------
@@ -101,9 +99,7 @@ def circuit_cost(
     gates = [i for i in circuit.data if isinstance(i.operation, Gate) and len(i.qubits) > 1]
     for gate in gates:
         if len(gate.qubits) > 2:
-            raise ValueError(
-                f"gate '{gate.operation.name}' acts on {len(gate.qubits)} qubits: unroll it first"
-            )
+            raise ValueError(f"gate '{gate.operation.name}' acts on {len(gate.qubits)} qubits: unroll it first")
     if absorb_swaps:
         from ..transforms.optimize import commuting
 
@@ -134,6 +130,7 @@ def qiskit_to_tket(qc: QuantumCircuit) -> pytket.Circuit:
 
 
 def _append_to_tket(circuit, qc: QuantumCircuit, qubit_map, clbit_map) -> None:
+    """Append ``qc`` to a TKET circuit, on the qubits and bits that the maps give for its own."""
     from pytket.circuit import OpType, Unitary1qBox, Unitary2qBox
     from qiskit.circuit import Barrier, Gate, Measure, Reset
 

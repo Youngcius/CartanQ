@@ -2,9 +2,9 @@
 
 Circuits grow by one two-qubit gate at a time, each followed by free single-qubit gates, and are
 fitted to the unitary until one reaches it: the A* search of QSearch (Davis et al., QCE 2020),
-which commits to a prefix from time to time as LEAP does (Smith et al., ACM TQC 2023). Three qubits
-are few enough to leave out what BQSKit needs for larger unitaries, and with the gates of an SU(4)
-instruction set a generic unitary takes six gates, the least possible (arXiv:2511.06746).
+which commits to a prefix from time to time as LEAP does (Smith et al., ACM TQC 2023). With the
+gates of an SU(4) instruction set a generic unitary takes six gates, the least possible
+(arXiv:2511.06746).
 """
 
 from __future__ import annotations
@@ -121,10 +121,7 @@ def three_qubit_unitary_to_circuit(
         ansatz, error = _search(target, models, pairs, tol, max_gates, window, starts or 1, rng)
         limits = f"no circuit of at most {max_gates} two-qubit gates on the pairs {pairs} reaches"
     if tol is not None and _infidelity(error) > tol:
-        raise ValueError(
-            f"{limits} the unitary to an infidelity of {tol:g}: "
-            f"the best has {_infidelity(error):.3g}"
-        )
+        raise ValueError(f"{limits} the unitary to an infidelity of {tol:g}: the best has {_infidelity(error):.3g}")
     return to_circuit(target, ansatz)
 
 

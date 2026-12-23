@@ -6,9 +6,8 @@ import pytest
 import cartanq
 import gates_ref
 from cartanq.pulse import Subscheme
-from cartanq.utils.linalg import I2, X, XX, YY, Z, random_unitary
 from cartanq.pulse.solver import _ea_amplitudes
-
+from cartanq.utils.linalg import I2, XX, YY, X, Z, random_unitary
 from conftest import COUPLINGS, weyl_lattice
 
 PI = np.pi
@@ -106,9 +105,7 @@ def lhs_as_printed_in_the_paper(alpha, beta, eta, t):
     w3 = ((1 - alpha) * (1 + alpha + beta) - (1 - alpha + beta) * eta) / (
         (1 - alpha + beta) * (1 - eta + alpha + 2 * beta)
     )
-    w2 = (beta * (1 + alpha + beta) - (1 - alpha + beta) * eta) / (
-        (1 - alpha + beta) * (2 * alpha + beta - eta)
-    )
+    w2 = (beta * (1 + alpha + beta) - (1 - alpha + beta) * eta) / ((1 - alpha + beta) * (2 * alpha + beta - eta))
     w1 = ((1 + alpha - eta) * eta - beta * (1 - alpha - eta)) / (
         (2 * alpha + beta - eta) * (1 + alpha + 2 * beta - eta)
     )
@@ -171,7 +168,9 @@ def test_ea_rhs():
 def test_undriven_evolution_solves_the_ea_equation():
     # Without drive (beta = 0, alpha = eta) the gate is Can(a t, b t, 0) with a = 1, b = 1 - eta.
     eta, t = 0.35, 0.8
-    assert cartanq.pulse.ea_lhs(eta, 0.0, eta, t) == pytest.approx(cartanq.pulse.ea_rhs(t, (1 - eta) * t, 0.0), abs=1e-14)
+    assert cartanq.pulse.ea_lhs(eta, 0.0, eta, t) == pytest.approx(
+        cartanq.pulse.ea_rhs(t, (1 - eta) * t, 0.0), abs=1e-14
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -256,7 +255,7 @@ def solve_or_none(coordinates, coefficients):
 def test_pulses_on_a_lattice_of_the_weyl_chamber(name):
     """Walls, edges and corners of the chamber are where ties and degeneracies live."""
     coefficients = COUPLINGS[name]
-    a, b, c = coefficients
+    a, b, _ = coefficients
     singular = 0
     for coordinates in weyl_lattice(4):
         pulse = solve_or_none(coordinates, coefficients)
@@ -304,7 +303,7 @@ def test_pulses_for_random_couplings_and_targets(rng):
 def test_all_three_subschemes_partition_the_chamber_under_xy_coupling(rng):
     """Fig. 6(b): under XY coupling ND, EA+ and EA- all occupy a finite volume."""
     targets = cartanq.weyl_coordinates(np.array([random_unitary(4, rng) for _ in range(300)]))
-    counts = {s: 0 for s in Subscheme}
+    counts = dict.fromkeys(Subscheme, 0)
     for coordinates in targets:
         counts[cartanq.pulse.solve_pulse(coordinates, (0.5, 0.5, 0.0)).subscheme] += 1
     assert min(counts.values()) > 10

@@ -41,12 +41,8 @@ def _interleaver(x: float, y: float, z: float) -> Layer:
     cos_2x = max(0.0, np.cos(2 * x))
     sin_term = 2 * (np.cos(y) * np.sin(s)) ** 2
     cos_term = 2 * (np.sin(y) * np.cos(s)) ** 2 + cos_2x
-    alpha = 2 * np.arctan2(
-        np.sqrt(difference**2 / 2 + sin_term), np.sqrt(total**2 / 2 + cos_term)
-    )
-    beta = 2 * np.arctan2(
-        np.sqrt(total**2 / 2 + sin_term), np.sqrt(difference**2 / 2 + cos_term)
-    )
+    alpha = 2 * np.arctan2(np.sqrt(difference**2 / 2 + sin_term), np.sqrt(total**2 / 2 + cos_term))
+    beta = 2 * np.arctan2(np.sqrt(total**2 / 2 + sin_term), np.sqrt(difference**2 / 2 + cos_term))
     gamma = np.arctan2(
         np.sqrt(cos_2x * max(0.0, np.cos(2 * y)) * max(0.0, np.cos(2 * s))),
         (-1 if z > 0 else 1) * 2 * np.cos(x) * np.sin(y) * np.cos(s),

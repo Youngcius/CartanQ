@@ -113,9 +113,7 @@ class CanopusSwap(TransformationPass):
         nodes = list(dag.topological_op_nodes())
         circuit = _Circuit(dag, nodes, self._costs.analyze(nodes))
         rng = np.random.default_rng(self.seed)
-        steps, position, cost = min(
-            (self._route(circuit, rng) for _ in range(self.trials)), key=lambda route: route[2]
-        )
+        steps, position, cost = min((self._route(circuit, rng) for _ in range(self.trials)), key=lambda route: route[2])
 
         self.property_set["canopus_cost"] = cost
         final_layout = Layout(dict(zip(dag.qubits, position, strict=True)))
@@ -256,9 +254,7 @@ class CanopusMapping(TransformationPass):
         super().__init__()
         if min(layout_trials, iterations) < 1:
             raise ValueError("layout_trials and iterations must be positive")
-        self.routing = CanopusSwap(
-            target, cost, seed=seed, trials=trials, depth_driven=depth_driven
-        )
+        self.routing = CanopusSwap(target, cost, seed=seed, trials=trials, depth_driven=depth_driven)
         self.seed = seed
         self.layout_trials = layout_trials
         self.iterations = iterations
@@ -266,9 +262,7 @@ class CanopusMapping(TransformationPass):
     def run(self, dag: DAGCircuit) -> DAGCircuit:
         coupling_map = self.routing.coupling_map
         if dag.num_qubits() > coupling_map.size():
-            raise TranspilerError(
-                f"the circuit has {dag.num_qubits()} qubits, the device {coupling_map.size()}"
-            )
+            raise TranspilerError(f"the circuit has {dag.num_qubits()} qubits, the device {coupling_map.size()}")
         outline = self._outline(dag)
         layouts = []
         perfect = passes.VF2Layout(coupling_map, seed=self.seed, **_VF2_OPTIONS)

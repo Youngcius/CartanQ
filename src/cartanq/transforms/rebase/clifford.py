@@ -54,9 +54,7 @@ def _template(coordinates: tuple[float, float, float], isa: str) -> QuantumCircu
 
 
 _COORDINATES = ((0.5, 0.0, 0.0), (0.5, 0.5, 0.0), (0.5, 0.5, 0.5))
-_TEMPLATES = {
-    isa: [(np.array(c), _template(c, isa)) for c in _COORDINATES] for isa in ("cx", "stab")
-}
+_TEMPLATES = {isa: [(np.array(c), _template(c, isa)) for c in _COORDINATES] for isa in ("cx", "stab")}
 _NATIVE = {"cx": CXGate, "stab": (CXGate, iSwapGate)}
 #: diag(1, i^k) for k = 1, 2, 3
 _PHASE_GATES = {1: SGate, 2: ZGate, 3: SdgGate}

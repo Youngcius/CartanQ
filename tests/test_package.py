@@ -37,31 +37,32 @@ def test_top_level_has_what_all_parts_share():
         assert not hasattr(cartanq, name), name
     assert set(dir(cartanq)) == {*cartanq.__all__, "__version__"}
     assert cartanq.pulse.AshN is cartanq.AshN
+    assert cartanq.pulse.pmw_pulses is cartanq.pmw_pulses
     assert cartanq.utils.weyl_coordinates is cartanq.weyl_coordinates
 
 
 def test_top_level_has_the_gates_of_basics():
     run(
-        "import sys; from cartanq import BGate, CanonicalGate, SQiSWGate; import cartanq; "
+        "import sys; from cartanq import AshNGate, BGate, CanonicalGate, SQiSWGate; import cartanq; "
         "assert 'qiskit' in sys.modules and cartanq.CanonicalGate is CanonicalGate; "
-        "assert (BGate, CanonicalGate, SQiSWGate) == "
-        "(cartanq.basics.BGate, cartanq.basics.CanonicalGate, cartanq.basics.SQiSWGate)"
+        "assert (AshNGate, BGate, CanonicalGate, SQiSWGate) == tuple("
+        "getattr(cartanq.basics, name) for name in cartanq.basics.__all__)"
     )
     run("import cartanq; assert cartanq.CanonicalGate(0.5, 0, 0).num_qubits == 2")
 
 
 def test_top_level_has_the_functions_of_synthesis_and_transforms():
     from cartanq import synthesis
-    from cartanq.transforms import mapping, optimize, rebase
+    from cartanq.transforms import lowering, mapping, optimize, rebase
 
-    for module in (synthesis, rebase, mapping, optimize):
+    for module in (synthesis, rebase, mapping, optimize, lowering):
         for name in module.__all__:
             value = getattr(module, name)
             if inspect.isfunction(value) or name == "SynthesisCost":
                 assert getattr(cartanq, name) is value, name
                 assert name in cartanq.__all__, name
     # The passes behind the functions are in their subpackages only.
-    for name in ("MergeLocals", "CanopusMapping", "CXSynthesis", "ThreeQubitSynthesis"):
+    for name in ("MergeLocals", "CanopusMapping", "CXSynthesis", "ThreeQubitSynthesis", "AshNLowering"):
         assert not hasattr(cartanq, name), name
 
 
@@ -82,4 +83,4 @@ def test_star_import_has_the_subpackages():
 def test_attributes():
     assert {"basics", "pulse", "synthesis", "transforms", "utils"} <= set(dir(cartanq))
     with pytest.raises(AttributeError, match="no attribute 'nonsense'"):
-        cartanq.nonsense
+        cartanq.nonsense  # noqa: B018

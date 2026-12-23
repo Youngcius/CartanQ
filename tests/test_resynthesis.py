@@ -4,7 +4,7 @@ import numpy as np
 import pytest
 from qiskit import QuantumCircuit
 from qiskit.circuit import Parameter
-from qiskit.circuit.library import CXGate, RZZGate
+from qiskit.circuit.library import CXGate, CZGate, RZZGate
 from qiskit.quantum_info import Operator, random_unitary
 from qiskit.transpiler import CouplingMap, PassManager, passes
 from qiskit.transpiler.exceptions import TranspilerError
@@ -14,12 +14,14 @@ from cartanq.transforms.optimize import ResynthesizeBlocks, resynthesize_blocks
 from cartanq.transforms.rebase import (
     BSynthesis,
     CXSynthesis,
+    CZSynthesis,
     SQiSWSynthesis,
     TwoQubitSynthesis,
     rebase_to_b,
     rebase_to_canonical,
     rebase_to_custom,
     rebase_to_cx,
+    rebase_to_cz,
     rebase_to_sqisw,
 )
 from cartanq.utils import circuit_cost
@@ -94,6 +96,7 @@ def test_a_block_without_a_cheaper_circuit_stays():
     ("gate", "synthesis", "rebase", "fewer"),
     [
         (CXGate(), CXSynthesis, rebase_to_cx, 7),
+        (CZGate(), CZSynthesis, rebase_to_cz, 7),
         (SQiSWGate(), SQiSWSynthesis, rebase_to_sqisw, 10),
         (BGate(), BSynthesis, rebase_to_b, 10),
     ],

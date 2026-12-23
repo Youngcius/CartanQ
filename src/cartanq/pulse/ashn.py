@@ -125,12 +125,7 @@ class AshNPulse:
 
     def unitary(self) -> np.ndarray:
         """The full gate: evolution dressed with corrections and global phase."""
-        return (
-            self.global_phase
-            * np.kron(self.a1, self.a2)
-            @ self.evolution()
-            @ np.kron(self.b1, self.b2)
-        )
+        return self.global_phase * np.kron(self.a1, self.a2) @ self.evolution() @ np.kron(self.b1, self.b2)
 
     def infidelity(self) -> float:
         """``1 - |Tr(target† unitary)| / 4``."""
@@ -278,6 +273,7 @@ class AshN:
         return self._implement(unitary, False, options)
 
     def _implement(self, unitary: np.ndarray, mirrored: bool, options: dict) -> AshNPulse:
+        """Algorithm 1 for ``unitary``; the comments give its line numbers."""
         nf = self.normal_form
         outer = canonical_decompose(unitary)  # line 1
         params = solve_pulse(outer.coordinates, nf.coefficients, **options)  # lines 3-32
@@ -296,8 +292,7 @@ class AshN:
         overlap = np.vdot(np.kron(a1, a2) @ evolution @ np.kron(b1, b2), unitary)
         if 1 - abs(overlap) / 4 > 1e-8:
             raise RuntimeError(
-                "AshN synthesis did not converge "
-                f"(infidelity {1 - abs(overlap) / 4:.3e}); please report this target"
+                f"AshN synthesis did not converge (infidelity {1 - abs(overlap) / 4:.3e}); please report this target"
             )
         return AshNPulse(
             target=unitary,

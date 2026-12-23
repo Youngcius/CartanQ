@@ -1,14 +1,18 @@
+"""Two-qubit gates as Qiskit gates: the canonical gate, √iSWAP, B, and the evolution of an AshN pulse."""
+
+import sys
 from math import pi
 
 import numpy as np
 from qiskit.circuit import QuantumCircuit, QuantumRegister
 from qiskit.circuit._utils import with_gate_array
 from qiskit.circuit.gate import Gate
-from qiskit.circuit.library import XXPlusYYGate
+from qiskit.circuit.library import UnitaryGate, XXPlusYYGate
 from qiskit.circuit.parameterexpression import ParameterExpression, ParameterValueType
 from qiskit.circuit.singleton import SingletonGate, stdlib_singleton_key
 
-from ..utils.linalg import canonical_unitary
+from ..pulse.ashn import AshNPulse
+from ..utils.linalg import SWAP, canonical_unitary
 
 half_pi = pi / 2
 
@@ -33,7 +37,9 @@ class CanonicalGate(Gate):
     the KAK decomposition) uses radians, (x, y, z) = π/2 · (tx, ty, tz); :meth:`from_weyl` converts.
     """
 
-    def __init__(self, tx: ParameterValueType, ty: ParameterValueType, tz: ParameterValueType, label: str | None = None):
+    def __init__(
+        self, tx: ParameterValueType, ty: ParameterValueType, tz: ParameterValueType, label: str | None = None
+    ):
         super().__init__("can", 2, [tx, ty, tz], label=label)
 
     @classmethod
@@ -117,7 +123,7 @@ class CanonicalGate(Gate):
     ]
 )
 class SQiSWGate(SingletonGate):
-    r"""The square root two qubit swap and phase iSWAP gate.
+    r"""The square root of the iSWAP gate (√iSWAP, SQiSW).
 
     The SqrtISwap gate is given by the following unitary:
 
@@ -190,3 +196,57 @@ class BGate(SingletonGate):
 
     def __eq__(self, other):
         return isinstance(other, BGate)
+
+
+class AshNGate(Gate):
+    r"""What a device does while an AshN pulse is on.
+
+    .. math::
+        \mathrm{AshN} = e^{-i \tau (H + h_1 \otimes I + I \otimes h_2)}
+
+    :math:`H` is the coupling of the device, and :math:`\tau` and the local drives :math:`h_1, h_2` are those of an
+    :class:`~cartanq.AshNPulse`. The gate is the target of the pulse up to single-qubit gates: ``pulse.b1`` and
+    ``pulse.b2`` before it and ``pulse.a1`` and ``pulse.a2`` after it make it the target, see
+    :func:`~cartanq.transforms.lowering.lower_to_ashn`.
+
+    The first qubit of the gate is qubit 1 of the pulse, the first tensor factor of its matrices. The parameters of
+    the gate are ``tau``, ``omega1``, ``omega2`` and ``delta`` of the pulse, which are in the canonical frame of the
+    coupling; ``pulse.h1`` and ``pulse.h2`` are the drives in the frame of the device. A drawing of a circuit shows
+    ``tau`` and ``delta`` only, OpenQASM has all four.
+    """
+
+    def __init__(self, pulse: AshNPulse, label: str | None = None):
+        super().__init__("ashn", 2, [pulse.tau, pulse.omega1, pulse.omega2, pulse.delta], label=label)
+        self.pulse = pulse
+
+    @property
+    def params(self):
+        """``[tau, omega1, omega2, delta]``; the drawers of Qiskit get ``[tau, delta]``."""
+        # The drawers print every parameter of a gate and have no option to leave some out, so they are told
+        # apart by the module that asks.
+        if sys._getframe(1).f_globals.get("__name__", "").startswith("qiskit.visualization."):
+            return [self._params[0]]
+        return self._params
+
+    @params.setter
+    def params(self, parameters):
+        Gate.params.fset(self, parameters)
+
+    def _define(self):
+        qc = QuantumCircuit(2, name=self.name)
+        qc.append(UnitaryGate(np.asarray(self)), [0, 1])
+        self.definition = qc
+
+    def __array__(self, dtype=None, copy=None):
+        """The matrix in the order of Qiskit, where the first qubit of a gate is the last tensor factor."""
+        if copy is False:
+            raise ValueError("unable to avoid copy while creating an array as requested")
+        return np.asarray(SWAP @ self.pulse.evolution() @ SWAP, dtype=dtype)
+
+    def __eq__(self, other):
+        if not isinstance(other, AshNGate):
+            return False
+        return all(
+            np.allclose(getattr(self.pulse, name), getattr(other.pulse, name), rtol=0, atol=1e-10)
+            for name in ("tau", "coupling", "h1", "h2")
+        )

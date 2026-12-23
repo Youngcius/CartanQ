@@ -31,10 +31,9 @@ def two_qubit_unitary_to_zzphase_circuit(unitary: np.ndarray) -> QuantumCircuit:
     """Synthesize a two-qubit unitary into RZZ(π/6), RZZ(π/4), RZZ(π/2) and ``u`` gates.
 
     Qiskit's ``XXDecomposer`` chooses the cheapest sequence, the cost of a gate being proportional
-    to its angle. Its single-qubit gates can be off by 1e-2 when two Weyl coordinates of the target
-    almost coincide, so they are refined afterwards. Two targets whose average fidelity differs from
-    1 by less than 1e-9 are the same to Qiskit: near the identity, CNOT, SWAP and other special
-    gates (coordinates closer than about 1e-4), the circuit may be that of the special gate.
+    to its angle; its single-qubit gates are refined afterwards. A target closer than about 1e-4
+    in its Weyl coordinates to the identity, CNOT, SWAP or another special gate may get the
+    circuit of that gate, which Qiskit takes for the same.
 
     Parameters
     ----------

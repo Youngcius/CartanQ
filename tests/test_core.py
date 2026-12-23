@@ -8,10 +8,9 @@ from scipy.linalg import det
 
 import cartanq
 import cartanq.pulse.ashn
+import gates_ref
 from cartanq.pulse import Subscheme
 from cartanq.utils.linalg import I2, SWAP, X, Z, local_hamiltonian, random_unitary
-
-import gates_ref
 from test_gates import MATRICES
 
 PI = np.pi
@@ -151,9 +150,7 @@ def test_drives_cancel_the_local_terms_of_the_coupling(rng):
     pulse = scheme.implement(gates_ref.B)
     nf = scheme.normal_form
     frame = np.kron(nf.u1, nf.u2)
-    expected = (
-        frame @ pulse.parameters.hamiltonian() @ frame.conj().T + nf.offset * np.eye(4)
-    )
+    expected = frame @ pulse.parameters.hamiltonian() @ frame.conj().T + nf.offset * np.eye(4)
     assert np.allclose(pulse.hamiltonian(), expected, atol=1e-11)
     assert np.allclose(pulse.hamiltonian(), coupling + local_hamiltonian(pulse.h1, pulse.h2))
     # Without drives the coupling's own local terms would spoil the gate.
@@ -253,11 +250,9 @@ def test_automatic_mirroring_uses_the_l1_threshold():
         pulse = scheme.implement(cartanq.canonical_unitary(PI / k, 0, 0), mirror="auto")
         assert pulse.mirrored
         assert_valid(pulse)
-    custom = scheme.implement(
-        cartanq.canonical_unitary(PI / 8, 0, 0), mirror="auto", mirror_threshold=0.5
-    )
+    custom = scheme.implement(cartanq.canonical_unitary(PI / 8, 0, 0), mirror="auto", mirror_threshold=0.5)
     assert custom.mirrored
-    assert cartanq.pulse.DEFAULT_MIRROR_THRESHOLD == pytest.approx(0.3)
+    assert pytest.approx(0.3) == cartanq.pulse.DEFAULT_MIRROR_THRESHOLD
     with pytest.raises(ValueError):
         scheme.implement(gates_ref.CNOT, mirror="sometimes")
 

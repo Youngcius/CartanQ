@@ -21,6 +21,7 @@ from .su4syn import (
     two_qubit_unitary_to_canonical_circuit,
     two_qubit_unitary_to_circuit,
     two_qubit_unitary_to_cx_circuit,
+    two_qubit_unitary_to_cz_circuit,
     two_qubit_unitary_to_sqisw_circuit,
     two_qubit_unitary_to_zzphase_circuit,
 )
@@ -33,6 +34,7 @@ __all__ = [
     "two_qubit_unitary_to_b_circuit",
     "two_qubit_unitary_to_canonical_circuit",
     "two_qubit_unitary_to_cx_circuit",
+    "two_qubit_unitary_to_cz_circuit",
     "two_qubit_unitary_to_sqisw_circuit",
     "two_qubit_unitary_to_zzphase_circuit",
 ]

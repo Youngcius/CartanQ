@@ -4,7 +4,6 @@ from scipy.linalg import det, expm
 
 import cartanq
 import gates_ref
-from conftest import round_off
 from cartanq.utils.linalg import (
     PAULIS,
     SWAP,
@@ -19,6 +18,7 @@ from cartanq.utils.linalg import (
     to_su2,
     u_angles,
 )
+from conftest import round_off
 
 
 def test_canonical_unitary_is_the_exponential_of_its_generator(rng):
@@ -114,10 +114,7 @@ def test_su2_from_so3_reproduces_the_adjoint_action(rng):
     for _ in range(50):
         u = random_special_unitary(2, rng)
         rotation = np.array(
-            [
-                [0.5 * np.trace(PAULIS[j] @ u @ PAULIS[k] @ u.conj().T).real for k in range(3)]
-                for j in range(3)
-            ]
+            [[0.5 * np.trace(PAULIS[j] @ u @ PAULIS[k] @ u.conj().T).real for k in range(3)] for j in range(3)]
         )
         v = su2_from_so3(rotation)
         assert min(np.abs(u - v).max(), np.abs(u + v).max()) < 1e-12
@@ -157,9 +154,7 @@ def test_to_su2_has_a_sign_that_round_off_cannot_flip(rng):
 def u_gate(theta, phi, lam):
     """Qiskit's UGate."""
     cos, sin = np.cos(theta / 2), np.sin(theta / 2)
-    return np.array(
-        [[cos, -np.exp(1j * lam) * sin], [np.exp(1j * phi) * sin, np.exp(1j * (phi + lam)) * cos]]
-    )
+    return np.array([[cos, -np.exp(1j * lam) * sin], [np.exp(1j * phi) * sin, np.exp(1j * (phi + lam)) * cos]])
 
 
 def test_u_angles_reconstruct_the_matrix(rng):
@@ -177,7 +172,7 @@ def test_u_angles_reconstruct_the_matrix(rng):
 
 
 def test_u_angles_where_the_matrix_does_not_determine_them():
-    x, y, z = PAULIS
+    x, _, z = PAULIS
     assert u_angles(np.eye(2)) == (0.0, 0.0, 0.0, 0.0)
     assert u_angles(z)[:3] == (0.0, 0.0, np.pi)
     assert u_angles(u_gate(0.0, 0.4, 0.5))[:3] == pytest.approx((0.0, 0.0, 0.9))

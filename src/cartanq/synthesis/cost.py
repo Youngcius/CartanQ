@@ -66,12 +66,12 @@ class SynthesisCost:
         gates = _target_gates(target, qubits)
         if not gates:
             raise ValueError(
-                f"the target has no two-qubit gate without parameters on qubits {qubits}: "
-                "pass the cost of the gates"
+                f"the target has no two-qubit gate without parameters on qubits {qubits}: pass the cost of the gates"
             )
         return cls([target.operation_from_name(name) for name, _ in gates], [c for _, c in gates])
 
     def __call__(self, target) -> np.ndarray | float:
+        """The cost of unitaries ``(..., 4, 4)`` or Weyl coordinates ``(..., 3)``, in radians."""
         v = canonicalize_coordinates(_as_coordinates(target))
         if self._decomposer is None:
             cost = self._closed_form(v)

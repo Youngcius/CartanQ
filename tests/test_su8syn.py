@@ -29,11 +29,7 @@ def error(circuit, unitary):
 
 
 def pairs(circuit):
-    return [
-        tuple(sorted(circuit.find_bit(q).index for q in i.qubits))
-        for i in circuit.data
-        if len(i.qubits) == 2
-    ]
+    return [tuple(sorted(circuit.find_bit(q).index for q in i.qubits)) for i in circuit.data if len(i.qubits) == 2]
 
 
 def unitary_of(ansatz):
@@ -119,9 +115,7 @@ def test_template_circuit():
         template.h(a)  # single-qubit gates do not count
         template.cx(a, b)
     circuit = three_qubit_unitary_to_circuit(TOFFOLI, template=template)
-    placed = [
-        (i.operation.name, *(circuit.find_bit(q).index for q in i.qubits)) for i in circuit.data
-    ]
+    placed = [(i.operation.name, *(circuit.find_bit(q).index for q in i.qubits)) for i in circuit.data]
     assert [gate for gate in placed if gate[0] != "u"] == [
         ("cx", a, b) for a, b in ((0, 1), (0, 2), (0, 1), (0, 2), (1, 2), (1, 2))
     ]

@@ -32,7 +32,8 @@ from qiskit.transpiler import InstructionProperties, Target
 from cartanq.basics import CanonicalGate, SQiSWGate
 from cartanq.synthesis import SynthesisCost
 from cartanq.transforms.mapping import absorb_swaps, map_to_target
-from cartanq.transforms.rebase import rebase_to_canonical, rebase_to_tk2
+from cartanq.transforms.optimize import logical_optimize
+from cartanq.transforms.rebase import rebase_to_canonical
 from cartanq.utils import (
     circuit_cost,
     gene_chain_coupling_map,
@@ -93,9 +94,14 @@ def isa_cost(isa: str) -> SynthesisCost:
     return SynthesisCost(*zip(*ISAS[isa], strict=True))
 
 
+def logical_circuit(name: str) -> QuantumCircuit:
+    """A circuit of the benchmark, optimized by TKET: canonical and ``u`` gates."""
+    return logical_optimize(QuantumCircuit.from_qasm_file(CIRCUITS[name]), synthesize_tk2=True)
+
+
 def run(name: str, topology: str, method: str, isas: list[str], seed: int) -> list[dict]:
     """Map one circuit once and evaluate the result for ``isas``."""
-    circuit = rebase_to_tk2(QuantumCircuit.from_qasm_file(CIRCUITS[name]))
+    circuit = logical_circuit(name)
     target = make_target(topology, isas[0], circuit.num_qubits)
     start = time.perf_counter()
     mapped = map_to_target(circuit, target, method=method, absorb=False, seed=seed)
