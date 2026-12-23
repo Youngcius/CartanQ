@@ -1,14 +1,15 @@
-"""SABRE against Canopus on 12 medium-scale circuits, 3 topologies and 6 instruction sets.
+"""SABRE against Canopus on 14 circuits, 3 topologies and 6 instruction sets.
 
-The setting is that of arXiv:2511.04608: circuits of QASMBench, optimized by TKET before mapping;
-devices with as many qubits as the circuit; costs in units of one CX gate. The *routing overhead*
-is the cost after mapping over the cost of the unmapped circuit with CX gates.
+The setting is that of arXiv:2511.04608, on the circuits of ``benchmarks/circuits`` (MQT Bench, 6 to 20 qubits):
+circuits optimized by TKET before mapping; devices with as many qubits as the circuit; costs in units of one CX
+gate. The *routing overhead* is the cost after mapping over the cost of the unmapped circuit with CX gates.
 
     python experiments/bench_mapping.py                        # everything, writes the CSV file
-    python experiments/bench_mapping.py -t square -i cx het -c qft_n18 --seeds 1
+    python experiments/bench_mapping.py -t square -i cx het -c qft --seeds 1
     python experiments/bench_mapping.py --show                 # tables of an existing CSV file
 
-Needs pytket, prettytable and GULPS: ``pip install -e ".[examples,gulps]"``.
+``plot_mapping.py`` draws the figure of the CSV file. Needs pytket, prettytable and GULPS, and tqdm for the
+progress bar: ``pip install -e ".[examples,gulps]" tqdm``.
 """
 
 from __future__ import annotations
@@ -17,7 +18,6 @@ import argparse
 import csv
 import math
 import os
-import sys
 import time
 from concurrent.futures import ProcessPoolExecutor, as_completed
 from pathlib import Path
@@ -28,6 +28,7 @@ from qiskit import QuantumCircuit
 from qiskit.circuit import Parameter
 from qiskit.circuit.library import CXGate, RZZGate, UGate, iSwapGate
 from qiskit.transpiler import InstructionProperties, Target
+from tqdm import tqdm
 
 from cartanq.basics import CanonicalGate, SQiSWGate
 from cartanq.synthesis import SynthesisCost
@@ -42,7 +43,7 @@ from cartanq.utils import (
 )
 
 HERE = Path(__file__).parent
-CIRCUITS = {path.stem: path for path in sorted((HERE / "circuits").glob("*.qasm"))}
+CIRCUITS = {path.stem: path for path in sorted((HERE.parent / "benchmarks" / "circuits").glob("*.qasm"))}
 TOPOLOGIES = {
     "chain": gene_chain_coupling_map,
     "hhex": gene_hhex_coupling_map,
@@ -95,8 +96,13 @@ def isa_cost(isa: str) -> SynthesisCost:
 
 
 def logical_circuit(name: str) -> QuantumCircuit:
-    """A circuit of the benchmark, optimized by TKET: canonical and ``u`` gates."""
-    return logical_optimize(QuantumCircuit.from_qasm_file(CIRCUITS[name]), synthesize_tk2=True)
+    """A circuit of the benchmark, optimized by TKET: canonical and ``u`` gates.
+
+    Without TKET's implicit swaps: they would leave SWAP gates at the end of the circuit, a permutation of its
+    qubits that costs nothing before mapping and that the mapping would route like any other gate.
+    """
+    circuit = QuantumCircuit.from_qasm_file(CIRCUITS[name])
+    return logical_optimize(circuit, synthesize_tk2=True, allow_swaps=False)
 
 
 def run(name: str, topology: str, method: str, isas: list[str], seed: int) -> list[dict]:
@@ -180,10 +186,7 @@ def show(rows: list[dict], methods: dict[str, str] = METHODS, mergings=tuple(MER
             table.align[table.field_names[0]] = "l"
             print(table, end="\n\n")
 
-    seconds = [
-        np.mean([float(row["seconds"]) for row in rows if row["method"] == method])
-        for method in methods
-    ]
+    seconds = [np.mean([float(row["seconds"]) for row in rows if row["method"] == method]) for method in methods]
     times = [f"{name} {value:.2f} s" for name, value in zip(methods.values(), seconds, strict=True)]
     print("Mean time per mapping:", ", ".join(times))
 
@@ -208,11 +211,12 @@ def main() -> None:
                     tasks += [(circuit, topology, "canopus", [isa], seed) for isa in args.isas]
         rows = []
         with ProcessPoolExecutor(args.jobs) as executor:
-            futures = [executor.submit(run, *task) for task in tasks]
-            for done, future in enumerate(as_completed(futures), 1):
-                rows += future.result()
-                print(f"\r{done}/{len(tasks)} mappings", end="", file=sys.stderr, flush=True)
-        print(file=sys.stderr)
+            futures = {executor.submit(run, *task): task for task in tasks}
+            with tqdm(as_completed(futures), total=len(futures), unit="mapping") as progress:
+                for future in progress:
+                    rows += future.result()
+                    circuit, topology, method = futures[future][:3]
+                    progress.set_postfix_str(f"done: {circuit}, {topology}, {method}")
         rows.sort(key=lambda row: [str(row[field]) for field in FIELDS[:5]])
         args.output.parent.mkdir(parents=True, exist_ok=True)
         with open(args.output, "w", newline="") as file:

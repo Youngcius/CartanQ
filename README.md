@@ -593,39 +593,12 @@ ruff format src tests
 
 ## Citation and references
 
-CartanQ implements the methods of two papers: the AshN scheme for arbitrary couplings and the SU(4) instruction set
-are those of the first, the Canopus qubit mapping is that of the second.
-
-```bibtex
-@inproceedings{yang2026reconfigurable,
-  title         = {Reconfigurable Quantum Instruction Set Computers for High Performance Attainable on Hardware},
-  author        = {Yang, Zhaohui and Ding, Dawei and Ye, Qi and Huang, Cupjin and Chen, Jianxin and Xie, Yuan},
-  booktitle     = {Proceedings of the 31st ACM International Conference on Architectural Support for Programming
-                   Languages and Operating Systems, Volume 2},
-  pages         = {1523--1546},
-  year          = {2026},
-  doi           = {10.1145/3779212.3790208},
-  eprint        = {2511.06746},
-  archiveprefix = {arXiv}
-}
-
-@inproceedings{yang2026unifying,
-  title         = {Unifying Qubit Routing Across Diverse Quantum ISAs via Canonical Representation},
-  author        = {Yang, Zhaohui and Zhang, Kai and Tian, Xinyang and Ren, Xiangyu and Liu, Yingjian and
-                   Li, Yunfeng and Ding, Dawei and Chen, Jianxin and Xie, Yuan},
-  booktitle     = {2026 ACM/IEEE 53rd Annual International Symposium on Computer Architecture (ISCA)},
-  pages         = {2302--2317},
-  year          = {2026},
-  doi           = {10.1109/ISCA66397.2026.00162},
-  eprint        = {2511.04608},
-  archiveprefix = {arXiv}
-}
-```
-
-Other sources, by the part of the package that follows them:
+Sources, by the part of the package that follows them:
 
 | Part | Source |
 |---|---|
+| AshN scheme for arbitrary couplings, SU(4) instruction set | *Reconfigurable Quantum Instruction Set Computers for High Performance Attainable on Hardware*, ASPLOS '26, [doi:10.1145/3779212.3790208](https://doi.org/10.1145/3779212.3790208), [arXiv:2511.06746](https://arxiv.org/abs/2511.06746) |
+| Canopus qubit mapping | *Unifying Qubit Routing Across Diverse Quantum ISAs via Canonical Representation*, ISCA '26, [doi:10.1109/ISCA66397.2026.00162](https://doi.org/10.1109/ISCA66397.2026.00162), [arXiv:2511.04608](https://arxiv.org/abs/2511.04608) |
 | AshN scheme | *One Gate Scheme to Rule Them All: Introducing a Complex Yet Reduced Instruction Set for Quantum Computing*, ASPLOS '24, [arXiv:2312.05652](https://arxiv.org/abs/2312.05652) |
 | Microwave pulses with the angles π/2 and π (`cartanq.pulse.pmw`) | *Compiling Arbitrary Single-Qubit Gates Via the Phase-Shifts of Microwave Pulses*, [arXiv:2105.02398](https://arxiv.org/abs/2105.02398) |
 | π/2 pulses alone, and rotations left to later gates (`lower_to_ashn`) | *Lifting connectivity bottlenecks in superconducting quantum processors via enriched native two-qubit gates*, [arXiv:2608.24084](https://arxiv.org/abs/2608.24084) |
