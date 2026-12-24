@@ -15,7 +15,7 @@ import numpy as np
 
 from ..linalg import (
     SWAP,
-    NormalForm,
+    CouplingNormalForm,
     _as_coordinates,
     _decompose_near,
     canonical_decompose,
@@ -36,7 +36,7 @@ from .solver import (
     solve_pulse,
 )
 
-__all__ = ["AshN", "AshNPulse", "DEFAULT_MIRROR_THRESHOLD", "implement"]
+__all__ = ["AshN", "AshNPulse", "DEFAULT_MIRROR_THRESHOLD", "ashn_pulse"]
 
 #: Default L1-norm threshold below which ``mirror="auto"`` mirrors a gate.
 #: It sits between ``Can(π/8, 0, 0)`` (kept) and ``Can(π/16, 0, 0)`` (mirrored),
@@ -174,7 +174,7 @@ class AshN:
         if coupling.shape == (3,):
             coupling = canonical_hamiltonian(*(float(v) for v in coupling.real))
         self.coupling: np.ndarray = np.array(coupling, dtype=complex)
-        self.normal_form: NormalForm = normalize_hamiltonian(self.coupling)
+        self.normal_form: CouplingNormalForm = normalize_hamiltonian(self.coupling)
         if self.normal_form.a <= 1e-14 * max(1.0, np.abs(self.coupling).max()):
             raise ValueError("the Hamiltonian has no two-qubit coupling term")
 
@@ -313,6 +313,6 @@ class AshN:
         )
 
 
-def implement(target: np.ndarray, coupling, **kwargs) -> AshNPulse:
+def ashn_pulse(target: np.ndarray, coupling, **kwargs) -> AshNPulse:
     """Shorthand for ``AshN(coupling).implement(target, **kwargs)``."""
     return AshN(coupling).implement(target, **kwargs)

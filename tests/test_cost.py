@@ -10,10 +10,10 @@ from cartanq.gates import BGate, CanonicalGate, SQiSWGate
 from cartanq.linalg import random_unitary
 from cartanq.synthesis import (
     SynthesisCost,
-    two_qubit_unitary_to_b_circuit,
-    two_qubit_unitary_to_circuit,
-    two_qubit_unitary_to_sqisw_circuit,
-    two_qubit_unitary_to_zzphase_circuit,
+    synthesize_2q,
+    synthesize_2q_to_b,
+    synthesize_2q_to_sqisw,
+    synthesize_2q_to_zzphase,
 )
 
 Q = np.pi / 4
@@ -54,8 +54,8 @@ def spent(circuit, cost):
 
 def test_matches_the_synthesized_circuits(targets):
     cases = [
-        ([SQiSWGate()], [0.75], two_qubit_unitary_to_sqisw_circuit, lambda gate: 0.75),
-        ([BGate()], [1.2], two_qubit_unitary_to_b_circuit, lambda gate: 1.2),
+        ([SQiSWGate()], [0.75], synthesize_2q_to_sqisw, lambda gate: 0.75),
+        ([BGate()], [1.2], synthesize_2q_to_b, lambda gate: 1.2),
     ]
     for gate_set, costs, synthesize, cost in cases:
         expected = [spent(synthesize(unitary), cost) for unitary in targets]
@@ -67,13 +67,13 @@ def test_matches_the_synthesized_circuits_with_gulps(targets):
     costs = [gate.params[0] * 2 / np.pi for gate in RZZ_SET]
     model = SynthesisCost(RZZ_SET, costs)
     for unitary in targets:
-        circuit = two_qubit_unitary_to_zzphase_circuit(unitary)
+        circuit = synthesize_2q_to_zzphase(unitary)
         assert model(unitary) == pytest.approx(spent(circuit, lambda gate: gate.params[0] * 2 / np.pi))
     # A gate set that is not closed under complex conjugation: the sign of z matters.
     gate_set, costs = [CanonicalGate(0.5, 0.3, 0.1), CanonicalGate(0.3, 0.2, -0.2)], [1.0, 0.8]
     model = SynthesisCost(gate_set, costs)
     for unitary in targets:
-        circuit = two_qubit_unitary_to_circuit(unitary, gate_set, costs, ["1.0", "0.8"])
+        circuit = synthesize_2q(unitary, gate_set, costs, ["1.0", "0.8"])
         assert model(unitary) == pytest.approx(spent(circuit, lambda gate: float(gate.name)))
     assert model(gate_set[1].to_matrix()) == 0.8
     assert model(gate_set[1].to_matrix().conj()) > 0.8

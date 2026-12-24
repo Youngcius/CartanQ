@@ -9,7 +9,7 @@ import cartanq
 import gates_ref
 from cartanq.gates import BGate, CanonicalGate, SQiSWGate
 from cartanq.linalg import X, Y, Z, random_unitary
-from cartanq.synthesis import SynthesisCost, two_qubit_unitary_to_sqisw_circuit
+from cartanq.synthesis import SynthesisCost, synthesize_2q_to_sqisw
 from cartanq.utils import circuit_cost, circuit_to_matrix, qiskit_to_tket, tket_to_qiskit
 
 
@@ -29,7 +29,7 @@ def test_control_is_the_first_factor():
 
 def test_inverts_the_synthesis(rng):
     unitary = random_unitary(4, rng)
-    assert np.allclose(circuit_to_matrix(two_qubit_unitary_to_sqisw_circuit(unitary)), unitary, atol=1e-12)
+    assert np.allclose(circuit_to_matrix(synthesize_2q_to_sqisw(unitary)), unitary, atol=1e-12)
 
 
 def test_order_of_gates(rng):

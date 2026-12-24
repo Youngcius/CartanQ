@@ -27,7 +27,7 @@ from cartanq.transforms.rebase import rebase_to_canonical
 from cartanq.utils import (
     chain_coupling_map,
     circuit_cost,
-    hhex_coupling_map,
+    heavy_hex_coupling_map,
     square_coupling_map,
 )
 
@@ -43,7 +43,7 @@ GATE_SETS = {
 }
 TOPOLOGIES = {
     "chain": chain_coupling_map,
-    "hhex": hhex_coupling_map,
+    "hhex": heavy_hex_coupling_map,
     "square": square_coupling_map,
 }
 COUPLINGS = {"xx": cartanq.xx_coupling(1.0), "xy": cartanq.xy_coupling(1.0)}

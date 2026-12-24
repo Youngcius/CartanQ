@@ -10,7 +10,7 @@ from qiskit.synthesis import XXDecomposer
 from ...linalg import _check_unitary
 from ._layers import layered_circuit, refine, split_circuit
 
-__all__ = ["two_qubit_unitary_to_zzphase_circuit"]
+__all__ = ["synthesize_2q_to_zzphase"]
 
 
 def _xx_from_rzz(angle: float) -> QuantumCircuit:
@@ -27,7 +27,7 @@ _decomposer = XXDecomposer(
 )
 
 
-def two_qubit_unitary_to_zzphase_circuit(unitary: np.ndarray) -> QuantumCircuit:
+def synthesize_2q_to_zzphase(unitary: np.ndarray) -> QuantumCircuit:
     """Synthesize a two-qubit unitary into RZZ(π/6), RZZ(π/4), RZZ(π/2) and ``u`` gates.
 
     Qiskit's ``XXDecomposer`` chooses the cheapest sequence, the cost of a gate being proportional

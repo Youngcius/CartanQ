@@ -14,7 +14,7 @@ from ...gates import BGate
 from ...linalg import canonical_decompose
 from ._layers import Layer, dress, layered_circuit, merge_local
 
-__all__ = ["two_qubit_unitary_to_b_circuit"]
+__all__ = ["synthesize_2q_to_b"]
 
 
 def _interleaver(x: float, y: float, z: float) -> Layer:
@@ -38,7 +38,7 @@ def _interleaver(x: float, y: float, z: float) -> Layer:
     )
 
 
-def two_qubit_unitary_to_b_circuit(unitary: np.ndarray, atol: float = 1e-12) -> QuantumCircuit:
+def synthesize_2q_to_b(unitary: np.ndarray, atol: float = 1e-12) -> QuantumCircuit:
     """Synthesize a two-qubit unitary into B and ``u`` gates, with as few B gates as possible.
 
     Parameters

@@ -69,7 +69,7 @@ def test_random_couplings_and_haar_random_targets(rng):
     for _ in range(250):
         coupling = random_coupling(rng)
         target = random_unitary(4, rng)
-        pulse = cartanq.pulse.implement(target, coupling)
+        pulse = cartanq.pulse.ashn_pulse(target, coupling)
         assert_valid(pulse)
         subschemes.add(pulse.subscheme)
         assert pulse.tau == pytest.approx(cartanq.AshN(coupling).duration(target), rel=1e-10)

@@ -21,14 +21,14 @@ from qiskit.transpiler import CouplingMap
 from ...gates import CanonicalGate
 from ._fit import Ansatz, fit, gate_model, to_circuit
 
-__all__ = ["three_qubit_unitary_to_circuit"]
+__all__ = ["synthesize_3q"]
 
 _ALL_PAIRS = ((0, 1), (0, 2), (1, 2))
 _GREED = 10.0  # weight of the distance against the cost of the gates, as in BQSKit
 _TEMPLATE_STARTS = 20
 
 
-def three_qubit_unitary_to_circuit(
+def synthesize_3q(
     unitary: np.ndarray,
     gate_set: list[Gate] | None = None,
     costs: list[float] | None = None,
@@ -92,9 +92,9 @@ def three_qubit_unitary_to_circuit(
     >>> from qiskit.circuit.library import CCXGate, CXGate
     >>> from qiskit.quantum_info import Operator
     >>> toffoli = Operator(CCXGate()).data
-    >>> three_qubit_unitary_to_circuit(toffoli).count_ops()["can"]
+    >>> synthesize_3q(toffoli).count_ops()["can"]
     5
-    >>> three_qubit_unitary_to_circuit(toffoli, [CXGate()]).count_ops()["cx"]
+    >>> synthesize_3q(toffoli, [CXGate()]).count_ops()["cx"]
     6
     """
     target = np.asarray(unitary, dtype=complex)

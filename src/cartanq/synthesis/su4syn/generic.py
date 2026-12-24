@@ -11,10 +11,10 @@ from qiskit.quantum_info import Operator
 from ...linalg import _check_unitary
 from ._layers import layered_circuit, split_circuit
 
-__all__ = ["two_qubit_unitary_to_circuit"]
+__all__ = ["synthesize_2q"]
 
 
-def two_qubit_unitary_to_circuit(
+def synthesize_2q(
     unitary: np.ndarray,
     gate_set: list[Gate],
     costs: list[float],

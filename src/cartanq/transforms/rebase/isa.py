@@ -4,7 +4,7 @@ Every function consolidates the circuit into two-qubit blocks and synthesizes th
 :mod:`cartanq.synthesis`. Gates on three or more qubits are unrolled first. Measurements, barriers
 and resets stay where they are. The global phase is preserved.
 
-:class:`ThreeQubitSynthesis` is the pass for gates on three qubits that are to be fitted
+:class:`GenericThreeQubitSynthesis` is the pass for gates on three qubits that are to be fitted
 numerically instead of unrolled.
 """
 
@@ -27,14 +27,14 @@ from qiskit.transpiler.exceptions import TranspilerError
 from ...gates import BGate, CanonicalGate, SQiSWGate
 from ...linalg import SWAP, _matrix_key, canonical_decompose, canonicalize_coordinates, u_angles
 from ...synthesis import (
-    three_qubit_unitary_to_circuit,
-    two_qubit_unitary_to_b_circuit,
-    two_qubit_unitary_to_canonical_circuit,
-    two_qubit_unitary_to_circuit,
-    two_qubit_unitary_to_cx_circuit,
-    two_qubit_unitary_to_cz_circuit,
-    two_qubit_unitary_to_sqisw_circuit,
-    two_qubit_unitary_to_zzphase_circuit,
+    synthesize_2q,
+    synthesize_2q_to_b,
+    synthesize_2q_to_canonical,
+    synthesize_2q_to_cx,
+    synthesize_2q_to_cz,
+    synthesize_2q_to_sqisw,
+    synthesize_2q_to_zzphase,
+    synthesize_3q,
 )
 from ...synthesis.cost import _target_gates
 from ...synthesis.su4syn.generic import _named
@@ -44,15 +44,14 @@ __all__ = [
     "CXSynthesis",
     "CZSynthesis",
     "CanonicalSynthesis",
+    "GenericThreeQubitSynthesis",
+    "GenericTwoQubitSynthesis",
     "SQiSWSynthesis",
     "TargetSynthesis",
-    "ThreeQubitSynthesis",
-    "TwoQubitSynthesis",
     "ZZPhaseSynthesis",
-    "normalize_canonical",
+    "rebase",
     "rebase_to_b",
     "rebase_to_canonical",
-    "rebase_to_custom",
     "rebase_to_cx",
     "rebase_to_cz",
     "rebase_to_sqisw",
@@ -62,10 +61,10 @@ __all__ = [
 
 #: Gates with a synthesis of their own. Every other set of gates goes through GULPS.
 _OWN_SYNTHESIS = (
-    (CXGate(), two_qubit_unitary_to_cx_circuit),
-    (CZGate(), two_qubit_unitary_to_cz_circuit),
-    (SQiSWGate(), two_qubit_unitary_to_sqisw_circuit),
-    (BGate(), two_qubit_unitary_to_b_circuit),
+    (CXGate(), synthesize_2q_to_cx),
+    (CZGate(), synthesize_2q_to_cz),
+    (SQiSWGate(), synthesize_2q_to_sqisw),
+    (BGate(), synthesize_2q_to_b),
 )
 
 
@@ -97,7 +96,7 @@ class CanonicalSynthesis(_SynthesisPass):
     """Replace two-qubit gates by canonical gates with coordinates in the Weyl chamber."""
 
     def synthesize(self, unitary):
-        return two_qubit_unitary_to_canonical_circuit(unitary)
+        return synthesize_2q_to_canonical(unitary)
 
     def is_native(self, gate):
         if not isinstance(gate, CanonicalGate) or gate.is_parameterized():
@@ -110,38 +109,38 @@ class CXSynthesis(_SynthesisPass):
     """Replace two-qubit gates by CX gates."""
 
     def synthesize(self, unitary):
-        return two_qubit_unitary_to_cx_circuit(unitary)
+        return synthesize_2q_to_cx(unitary)
 
 
 class CZSynthesis(_SynthesisPass):
     """Replace two-qubit gates by CZ gates."""
 
     def synthesize(self, unitary):
-        return two_qubit_unitary_to_cz_circuit(unitary)
+        return synthesize_2q_to_cz(unitary)
 
 
 class SQiSWSynthesis(_SynthesisPass):
     """Replace two-qubit gates by √iSWAP gates."""
 
     def synthesize(self, unitary):
-        return two_qubit_unitary_to_sqisw_circuit(unitary)
+        return synthesize_2q_to_sqisw(unitary)
 
 
 class BSynthesis(_SynthesisPass):
     """Replace two-qubit gates by B gates."""
 
     def synthesize(self, unitary):
-        return two_qubit_unitary_to_b_circuit(unitary)
+        return synthesize_2q_to_b(unitary)
 
 
 class ZZPhaseSynthesis(_SynthesisPass):
     """Replace two-qubit gates by RZZ(π/6), RZZ(π/4) and RZZ(π/2) gates."""
 
     def synthesize(self, unitary):
-        return two_qubit_unitary_to_zzphase_circuit(unitary)
+        return synthesize_2q_to_zzphase(unitary)
 
 
-class TwoQubitSynthesis(_SynthesisPass):
+class GenericTwoQubitSynthesis(_SynthesisPass):
     """Replace two-qubit gates by the gates of ``gate_set`` (needs the optional package gulps)."""
 
     def __init__(self, gate_set: list[Gate], costs: list[float], names: list[str] | None = None):
@@ -151,7 +150,7 @@ class TwoQubitSynthesis(_SynthesisPass):
         self.names = names
 
     def synthesize(self, unitary):
-        return two_qubit_unitary_to_circuit(unitary, self.gate_set, self.costs, self.names)
+        return synthesize_2q(unitary, self.gate_set, self.costs, self.names)
 
 
 def _connected(coupling_map: CouplingMap, qubits: list[int]) -> tuple:
@@ -159,10 +158,10 @@ def _connected(coupling_map: CouplingMap, qubits: list[int]) -> tuple:
     return tuple((a, b) for a, b in combinations(range(3), 2) if coupling_map.distance(qubits[a], qubits[b]) == 1)
 
 
-class ThreeQubitSynthesis(TransformationPass):
+class GenericThreeQubitSynthesis(TransformationPass):
     """Replace every gate on three qubits by a circuit of two-qubit gates and ``u`` gates.
 
-    The circuits are those of :func:`~cartanq.synthesis.three_qubit_unitary_to_circuit`.
+    The circuits are those of :func:`~cartanq.synthesis.synthesize_3q`.
 
     Gates with the same matrix are synthesized once. For the blocks of gates on three qubits of a
     circuit see :func:`~cartanq.transforms.optimize.resynthesize_blocks`, which replaces a block
@@ -205,9 +204,7 @@ class ThreeQubitSynthesis(TransformationPass):
             unitary = Operator(node.op).reverse_qargs().data  # the first tensor factor is qargs[0]
             key = (_matrix_key(unitary), pairs)
             if key not in self._synthesized:
-                circuit = three_qubit_unitary_to_circuit(
-                    unitary, self.gate_set, self.costs, coupling_map=pairs, **self.options
-                )
+                circuit = synthesize_3q(unitary, self.gate_set, self.costs, coupling_map=pairs, **self.options)
                 self._synthesized[key] = circuit_to_dag(circuit)
             dag.substitute_node_with_dag(node, self._synthesized[key])
         return dag
@@ -255,14 +252,14 @@ class TargetSynthesis(TransformationPass):
                 for gate, (name, _) in zip(natives, gates, strict=True)
             ]
             costs = [cost for _, cost in gates]
-            found = partial(two_qubit_unitary_to_circuit, gate_set=natives, costs=costs), None
+            found = partial(synthesize_2q, gate_set=natives, costs=costs), None
             if len(natives) == 1:
                 matrix = Operator(natives[0]).data
                 for gate, synthesize in _OWN_SYNTHESIS:
                     if np.allclose(matrix, Operator(gate).data, rtol=0, atol=1e-12):
                         found = synthesize, lambda _: natives[0]
         elif (name := _canonical_name(self.target, pair)) is not None:
-            found = two_qubit_unitary_to_canonical_circuit, partial(_renamed, name=name)
+            found = synthesize_2q_to_canonical, partial(_renamed, name=name)
         else:
             raise TranspilerError(
                 f"the target has neither a two-qubit gate without free parameters nor a canonical "
@@ -422,7 +419,7 @@ def rebase_to_zzphase(circuit: QuantumCircuit) -> QuantumCircuit:
     return _rebase(circuit, ZZPhaseSynthesis())
 
 
-def rebase_to_custom(
+def rebase(
     circuit: QuantumCircuit,
     gate_set: list[Gate],
     costs: list[float],
@@ -432,7 +429,7 @@ def rebase_to_custom(
 
     Needs the optional package gulps.
     """
-    return _rebase(circuit, TwoQubitSynthesis(gate_set, costs, names))
+    return _rebase(circuit, GenericTwoQubitSynthesis(gate_set, costs, names))
 
 
 def rebase_to_target(circuit: QuantumCircuit, target: Target) -> QuantumCircuit:
@@ -461,12 +458,3 @@ def rebase_to_target(circuit: QuantumCircuit, target: Target) -> QuantumCircuit:
     except KeyError:
         return result
     return _run_passes(result, passes.Optimize1qGatesDecomposition(target=target))
-
-
-def normalize_canonical(circuit: QuantumCircuit) -> QuantumCircuit:
-    """Move the parameters of all canonical gates into the Weyl chamber.
-
-    Unlike :func:`rebase_to_canonical` this does not merge gates: every two-qubit gate becomes one
-    canonical gate with ``0.5 >= tx >= ty >= |tz|`` (and ``tz >= 0`` if ``tx = 0.5``).
-    """
-    return _run_passes(circuit, CanonicalSynthesis(), *_single_qubit_passes())

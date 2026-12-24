@@ -14,7 +14,7 @@ from qiskit.transpiler import TransformationPass, passes
 from ...gates import CanonicalGate
 from .isa import _run_passes
 
-__all__ = ["CliffordSynthesis", "synthesize_clifford_circuit"]
+__all__ = ["CliffordSynthesis", "rebase_to_clifford"]
 
 
 def _template(coordinates: tuple[float, float, float], isa: str) -> QuantumCircuit:
@@ -61,7 +61,7 @@ _PHASE_GATES = {1: SGate, 2: ZGate, 3: SdgGate}
 
 
 class CliffordSynthesis(TransformationPass):
-    """The transformation behind :func:`synthesize_clifford_circuit`."""
+    """The transformation behind :func:`rebase_to_clifford`."""
 
     def __init__(self, isa: str = "cx"):
         super().__init__()
@@ -102,8 +102,8 @@ class CliffordSynthesis(TransformationPass):
         )
 
 
-def synthesize_clifford_circuit(circuit: QuantumCircuit, isa: str = "cx") -> QuantumCircuit:
-    """Rewrite a Clifford circuit of canonical and ``u`` gates with named Clifford gates.
+def rebase_to_clifford(circuit: QuantumCircuit, isa: str = "cx") -> QuantumCircuit:
+    """Rebase a Clifford circuit of canonical and ``u`` gates to named Clifford gates.
 
     Parameters
     ----------

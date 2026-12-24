@@ -1,26 +1,24 @@
 """Synthesis of two-qubit unitaries, i.e. of SU(4), into circuits over given two-qubit gates.
 
-* :func:`two_qubit_unitary_to_circuit`: any set of two-qubit gates, the cheapest sequence with
-  GULPS;
-* :func:`two_qubit_unitary_to_canonical_circuit`, :func:`two_qubit_unitary_to_cx_circuit`,
-  :func:`two_qubit_unitary_to_cz_circuit`, :func:`two_qubit_unitary_to_sqisw_circuit`,
-  :func:`two_qubit_unitary_to_b_circuit` and :func:`two_qubit_unitary_to_zzphase_circuit`: one
-  family of gates each.
+* :func:`synthesize_2q`: any set of two-qubit gates, the cheapest sequence with GULPS;
+* :func:`synthesize_2q_to_canonical`, :func:`synthesize_2q_to_cx`, :func:`synthesize_2q_to_cz`,
+  :func:`synthesize_2q_to_sqisw`, :func:`synthesize_2q_to_b` and :func:`synthesize_2q_to_zzphase`:
+  one family of gates each.
 """
 
-from .berkeley import two_qubit_unitary_to_b_circuit
-from .canonical import two_qubit_unitary_to_canonical_circuit
-from .cx import two_qubit_unitary_to_cx_circuit, two_qubit_unitary_to_cz_circuit
-from .generic import two_qubit_unitary_to_circuit
-from .sqisw import two_qubit_unitary_to_sqisw_circuit
-from .zzphase import two_qubit_unitary_to_zzphase_circuit
+from .berkeley import synthesize_2q_to_b
+from .canonical import synthesize_2q_to_canonical
+from .cx import synthesize_2q_to_cx, synthesize_2q_to_cz
+from .generic import synthesize_2q
+from .sqisw import synthesize_2q_to_sqisw
+from .zzphase import synthesize_2q_to_zzphase
 
 __all__ = [
-    "two_qubit_unitary_to_b_circuit",
-    "two_qubit_unitary_to_canonical_circuit",
-    "two_qubit_unitary_to_circuit",
-    "two_qubit_unitary_to_cx_circuit",
-    "two_qubit_unitary_to_cz_circuit",
-    "two_qubit_unitary_to_sqisw_circuit",
-    "two_qubit_unitary_to_zzphase_circuit",
+    "synthesize_2q",
+    "synthesize_2q_to_b",
+    "synthesize_2q_to_canonical",
+    "synthesize_2q_to_cx",
+    "synthesize_2q_to_cz",
+    "synthesize_2q_to_sqisw",
+    "synthesize_2q_to_zzphase",
 ]

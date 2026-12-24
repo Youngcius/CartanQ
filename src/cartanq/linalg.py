@@ -55,8 +55,8 @@ __all__ = [
     "YY",
     "ZZ",
     "SWAP",
+    "CouplingNormalForm",
     "KAKDecomposition",
-    "NormalForm",
     "canonical_decompose",
     "canonical_hamiltonian",
     "canonical_unitary",
@@ -258,7 +258,7 @@ def su2_from_so3(rotation: np.ndarray) -> np.ndarray:
 
 
 @dataclass(frozen=True)
-class NormalForm:
+class CouplingNormalForm:
     """Normal form of a two-qubit Hamiltonian (see the module docstring)."""
 
     a: float
@@ -294,7 +294,7 @@ class NormalForm:
         )
 
 
-def normalize_hamiltonian(hamiltonian: np.ndarray) -> NormalForm:
+def normalize_hamiltonian(hamiltonian: np.ndarray) -> CouplingNormalForm:
     """Compute the normal form of a 4x4 Hermitian matrix.
 
     The two-body part ``Σ J[j, k] σ_j ⊗ σ_k`` is diagonalized by a singular
@@ -321,7 +321,7 @@ def normalize_hamiltonian(hamiltonian: np.ndarray) -> NormalForm:
         b = min(b, a)
         c = min(max(c, -b), b)
         identity = np.eye(2, dtype=complex)
-        return NormalForm(a, b, c, h1, h2, identity, identity.copy(), offset)
+        return CouplingNormalForm(a, b, c, h1, h2, identity, identity.copy(), offset)
 
     r1, singular, r2t = np.linalg.svd(coupling)
     r2 = r2t.T
@@ -331,7 +331,7 @@ def normalize_hamiltonian(hamiltonian: np.ndarray) -> NormalForm:
             rotation[:, 2] *= -1
             singular[2] *= -1
     a, b, c = (float(s) for s in singular)
-    return NormalForm(a, b, c, h1, h2, su2_from_so3(r1), su2_from_so3(r2), offset)
+    return CouplingNormalForm(a, b, c, h1, h2, su2_from_so3(r1), su2_from_so3(r2), offset)
 
 
 def random_unitary(dim: int, rng: np.random.Generator | int | None = None) -> np.ndarray:

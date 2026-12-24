@@ -2,7 +2,7 @@
 
 The pairwise rules of :mod:`~cartanq.transforms.optimize.commuting` relate two gates at a time.
 What lies beyond them has no closed form: here every block of gates on three qubits is fitted anew
-by :func:`~cartanq.synthesis.three_qubit_unitary_to_circuit` and replaced if that is cheaper. The
+by :func:`~cartanq.synthesis.synthesize_3q` and replaced if that is cheaper. The
 new circuit has gates only on pairs of qubits on which the block has gates, so that this, too,
 keeps the pairs of qubits of a circuit.
 """
@@ -24,7 +24,7 @@ from qiskit.transpiler.exceptions import TranspilerError
 
 from ...gates import BGate, SQiSWGate
 from ...linalg import _matrix_key, weyl_coordinates
-from ...synthesis.su8syn import three_qubit_unitary_to_circuit
+from ...synthesis.su8syn import synthesize_3q
 from ...synthesis.su8syn._fit import CanonicalModel, gate_model
 from ...utils.circuits import circuit_cost
 from ..rebase.isa import (
@@ -32,8 +32,8 @@ from ..rebase.isa import (
     CanonicalSynthesis,
     CXSynthesis,
     CZSynthesis,
+    GenericTwoQubitSynthesis,
     SQiSWSynthesis,
-    TwoQubitSynthesis,
     _block_passes,
     _connected,
     _run_passes,
@@ -85,7 +85,7 @@ def _two_qubit_synthesis(gate_set: list[Gate] | None, costs: list[float]) -> Tra
         for gate, synthesis in own:
             if np.allclose(matrix, Operator(gate).data, rtol=0, atol=1e-12):
                 return synthesis()
-    return TwoQubitSynthesis(gate_set, costs)
+    return GenericTwoQubitSynthesis(gate_set, costs)
 
 
 def _consolidation() -> list:
@@ -102,7 +102,7 @@ class ResynthesizeBlocks(TransformationPass):
 
     The blocks are those that Qiskit's ``CollectMultiQBlocks(max_block_size=3)`` has collected,
     which has to run before this pass. Each block on three qubits is synthesized anew from its
-    matrix by :func:`~cartanq.synthesis.three_qubit_unitary_to_circuit`, with the gates of
+    matrix by :func:`~cartanq.synthesis.synthesize_3q`, with the gates of
     ``gate_set`` on the pairs of qubits on which the block has gates. The circuit found replaces
     the block only if it costs less than the block, both as :attr:`synthesis`, the two-qubit
     rebase to these gates, leaves them; every other block stays as it is. Blocks with the same
@@ -181,7 +181,7 @@ class ResynthesizeBlocks(TransformationPass):
         if key not in self._synthesized:
             options = {**self.options, "max_gates": most}
             try:
-                circuit = three_qubit_unitary_to_circuit(
+                circuit = synthesize_3q(
                     unitary,
                     self.gate_set,
                     None if self.gate_set is None else self.costs,
@@ -213,7 +213,7 @@ def resynthesize_blocks(
     :func:`~cartanq.transforms.rebase.rebase_to_canonical`. Between the steps of that rebase,
     Qiskit's ``CollectMultiQBlocks`` gathers the gates into blocks on three qubits, and
     :class:`ResynthesizeBlocks` replaces those for which the numerical search of
-    :func:`~cartanq.synthesis.three_qubit_unitary_to_circuit` finds a cheaper circuit. The result
+    :func:`~cartanq.synthesis.synthesize_3q` finds a cheaper circuit. The result
     is never costlier than that of the rebase alone, and equal to the circuit up to about 1e-12
     per replaced block.
 
@@ -228,7 +228,7 @@ def resynthesize_blocks(
         three parameters free, and a cost of one for every gate. No other gate may have free
         parameters, since nothing rebases the rest of a circuit to it. One CX, CZ, √iSWAP or B gate
         has a two-qubit synthesis of its own; any other set goes through
-        :func:`~cartanq.transforms.rebase.rebase_to_custom`, which needs the optional package
+        :func:`~cartanq.transforms.rebase.rebase`, which needs the optional package
         gulps.
     cost:
         The cost by which a block and its new circuit are compared, as a function of an array of

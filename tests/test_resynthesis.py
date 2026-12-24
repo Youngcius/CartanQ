@@ -15,11 +15,11 @@ from cartanq.transforms.rebase import (
     BSynthesis,
     CXSynthesis,
     CZSynthesis,
+    GenericTwoQubitSynthesis,
     SQiSWSynthesis,
-    TwoQubitSynthesis,
+    rebase,
     rebase_to_b,
     rebase_to_canonical,
-    rebase_to_custom,
     rebase_to_cx,
     rebase_to_cz,
     rebase_to_sqisw,
@@ -93,7 +93,7 @@ def test_a_block_without_a_cheaper_circuit_stays():
 
 
 @pytest.mark.parametrize(
-    ("gate", "synthesis", "rebase", "fewer"),
+    ("gate", "synthesis", "rebase_to_gate", "fewer"),
     [
         (CXGate(), CXSynthesis, rebase_to_cx, 7),
         (CZGate(), CZSynthesis, rebase_to_cz, 7),
@@ -101,12 +101,12 @@ def test_a_block_without_a_cheaper_circuit_stays():
         (BGate(), BSynthesis, rebase_to_b, 10),
     ],
 )
-def test_gate_sets_with_a_synthesis_of_their_own(gate, synthesis, rebase, fewer):
+def test_gate_sets_with_a_synthesis_of_their_own(gate, synthesis, rebase_to_gate, fewer):
     circuit = two_toffolis()
     assert isinstance(ResynthesizeBlocks([gate]).synthesis, synthesis)  # GULPS is not needed
     result = resynthesize_blocks(circuit, [gate])
     assert set(result.count_ops()) == {gate.name, "u"}
-    assert result.count_ops()[gate.name] <= fewer < rebase(circuit).count_ops()[gate.name]
+    assert result.count_ops()[gate.name] <= fewer < rebase_to_gate(circuit).count_ops()[gate.name]
     assert error(result, circuit) < 1e-10
 
 
@@ -114,7 +114,7 @@ def test_other_gate_sets():
     pytest.importorskip("gulps")
     circuit = two_toffolis()
     gate_set, costs = [RZZGate(np.pi / 2), SQiSWGate()], [1.0, 0.6]
-    assert isinstance(ResynthesizeBlocks(gate_set, costs).synthesis, TwoQubitSynthesis)
+    assert isinstance(ResynthesizeBlocks(gate_set, costs).synthesis, GenericTwoQubitSynthesis)
     result = resynthesize_blocks(circuit, gate_set, costs)
     assert set(result.count_ops()) <= {"rzz", "sqisw", "u"}
 
@@ -122,7 +122,7 @@ def test_other_gate_sets():
         counts = circuit.count_ops()
         return counts.get("rzz", 0) + 0.6 * counts.get("sqisw", 0)
 
-    assert cost(result) < cost(rebase_to_custom(circuit, gate_set, costs))
+    assert cost(result) < cost(rebase(circuit, gate_set, costs))
     assert error(result, circuit) < 1e-10
 
 

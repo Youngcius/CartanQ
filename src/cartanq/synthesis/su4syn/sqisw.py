@@ -15,7 +15,7 @@ from ...gates import SQiSWGate
 from ...linalg import canonical_decompose, canonical_unitary
 from ._layers import Layer, dress, layered_circuit, merge_local
 
-__all__ = ["two_qubit_unitary_to_sqisw_circuit"]
+__all__ = ["synthesize_2q_to_sqisw"]
 
 _EIGHTH_PI = np.pi / 8
 
@@ -77,7 +77,7 @@ def _sqisw_layers(unitary: np.ndarray, atol: float) -> list[Layer]:
     return layers
 
 
-def two_qubit_unitary_to_sqisw_circuit(unitary: np.ndarray, atol: float = 1e-12) -> QuantumCircuit:
+def synthesize_2q_to_sqisw(unitary: np.ndarray, atol: float = 1e-12) -> QuantumCircuit:
     """Synthesize a two-qubit unitary into √iSWAP and ``u`` gates, with as few √iSWAP as possible.
 
     Parameters

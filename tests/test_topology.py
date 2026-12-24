@@ -7,9 +7,9 @@ pytest.importorskip("qiskit")
 from cartanq import utils
 
 GENERATORS = {
-    "all2all": utils.all2all_coupling_map,
+    "full": utils.full_coupling_map,
     "chain": utils.chain_coupling_map,
-    "hhex": utils.hhex_coupling_map,
+    "heavy_hex": utils.heavy_hex_coupling_map,
     "square": utils.square_coupling_map,
 }
 
@@ -33,10 +33,10 @@ def test_size_connectivity_and_reproducibility(generate):
 def test_edges():
     assert edges(utils.chain_coupling_map(4)) == [(0, 1), (1, 2), (2, 3)]
     assert edges(utils.square_coupling_map(5)) == [(0, 1), (0, 3), (1, 2), (1, 4), (3, 4)]
-    assert len(edges(utils.all2all_coupling_map(6))) == 15
+    assert len(edges(utils.full_coupling_map(6))) == 15
 
 
 def test_heavy_hexagon_has_degree_three_at_most():
     for size in range(1, 40):
-        pairs = edges(utils.hhex_coupling_map(size))
+        pairs = edges(utils.heavy_hex_coupling_map(size))
         assert max([sum(q in pair for pair in pairs) for q in range(size)]) <= 3

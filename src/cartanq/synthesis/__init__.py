@@ -1,8 +1,7 @@
 """Synthesis of unitaries into circuits over given two-qubit gates.
 
-* :func:`two_qubit_unitary_to_circuit` and :func:`three_qubit_unitary_to_circuit` take any set of
-  two-qubit gates: the first finds the cheapest sequence with GULPS, the second fits a circuit
-  numerically;
+* :func:`synthesize_2q` and :func:`synthesize_3q` take any set of two-qubit gates: the first finds
+  the cheapest sequence with GULPS, the second fits a circuit numerically;
 * the other functions construct the circuit of a two-qubit unitary for one family of gates.
 
 The synthesis functions take a 4x4 or 8x8 matrix whose first tensor factor is qubit 0 of the
@@ -17,24 +16,24 @@ This subpackage imports Qiskit, so ``import cartanq`` does not load it.
 
 from .cost import SynthesisCost
 from .su4syn import (
-    two_qubit_unitary_to_b_circuit,
-    two_qubit_unitary_to_canonical_circuit,
-    two_qubit_unitary_to_circuit,
-    two_qubit_unitary_to_cx_circuit,
-    two_qubit_unitary_to_cz_circuit,
-    two_qubit_unitary_to_sqisw_circuit,
-    two_qubit_unitary_to_zzphase_circuit,
+    synthesize_2q,
+    synthesize_2q_to_b,
+    synthesize_2q_to_canonical,
+    synthesize_2q_to_cx,
+    synthesize_2q_to_cz,
+    synthesize_2q_to_sqisw,
+    synthesize_2q_to_zzphase,
 )
-from .su8syn import three_qubit_unitary_to_circuit
+from .su8syn import synthesize_3q
 
 __all__ = [
     "SynthesisCost",
-    "three_qubit_unitary_to_circuit",
-    "two_qubit_unitary_to_circuit",
-    "two_qubit_unitary_to_b_circuit",
-    "two_qubit_unitary_to_canonical_circuit",
-    "two_qubit_unitary_to_cx_circuit",
-    "two_qubit_unitary_to_cz_circuit",
-    "two_qubit_unitary_to_sqisw_circuit",
-    "two_qubit_unitary_to_zzphase_circuit",
+    "synthesize_2q",
+    "synthesize_2q_to_b",
+    "synthesize_2q_to_canonical",
+    "synthesize_2q_to_cx",
+    "synthesize_2q_to_cz",
+    "synthesize_2q_to_sqisw",
+    "synthesize_2q_to_zzphase",
+    "synthesize_3q",
 ]

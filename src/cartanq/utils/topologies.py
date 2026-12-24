@@ -15,14 +15,14 @@ if TYPE_CHECKING:
     from qiskit.transpiler import CouplingMap
 
 __all__ = [
-    "all2all_coupling_map",
     "chain_coupling_map",
-    "hhex_coupling_map",
+    "full_coupling_map",
+    "heavy_hex_coupling_map",
     "square_coupling_map",
 ]
 
 
-def all2all_coupling_map(size: int) -> CouplingMap:
+def full_coupling_map(size: int) -> CouplingMap:
     """Every qubit is coupled to every other one."""
     return _coupling_map_class(size).from_full(size)
 
@@ -39,7 +39,7 @@ def square_coupling_map(size: int) -> CouplingMap:
     return coupling_map_class.from_grid(rows, math.ceil(size / rows)).reduce(range(size))
 
 
-def hhex_coupling_map(size: int) -> CouplingMap:
+def heavy_hex_coupling_map(size: int) -> CouplingMap:
     """The ``size`` qubits closest to a corner of a heavy-hexagon lattice."""
     coupling_map_class = _coupling_map_class(size)
     distance = 3

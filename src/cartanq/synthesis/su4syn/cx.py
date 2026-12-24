@@ -19,7 +19,7 @@ from qiskit.circuit.library import CXGate, CZGate, HGate, RXGate, RYGate, RZGate
 from ...linalg import canonical_decompose
 from ._layers import Layer, dress, layered_circuit, merge_local
 
-__all__ = ["two_qubit_unitary_to_cx_circuit", "two_qubit_unitary_to_cz_circuit"]
+__all__ = ["synthesize_2q_to_cx", "synthesize_2q_to_cz"]
 
 _H = HGate().to_matrix()
 
@@ -56,7 +56,7 @@ def _synthesize(unitary: np.ndarray, gate: Gate, atol: float) -> QuantumCircuit:
     return layered_circuit(unitary, layers, [(gate, (0, 1))] * (len(layers) - 1))
 
 
-def two_qubit_unitary_to_cx_circuit(unitary: np.ndarray, atol: float = 1e-12) -> QuantumCircuit:
+def synthesize_2q_to_cx(unitary: np.ndarray, atol: float = 1e-12) -> QuantumCircuit:
     """Synthesize a two-qubit unitary into CX and ``u`` gates, with as few CX gates as possible.
 
     The control of every CX gate is qubit 0.
@@ -72,7 +72,7 @@ def two_qubit_unitary_to_cx_circuit(unitary: np.ndarray, atol: float = 1e-12) ->
     return _synthesize(unitary, CXGate(), atol)
 
 
-def two_qubit_unitary_to_cz_circuit(unitary: np.ndarray, atol: float = 1e-12) -> QuantumCircuit:
+def synthesize_2q_to_cz(unitary: np.ndarray, atol: float = 1e-12) -> QuantumCircuit:
     """Synthesize a two-qubit unitary into CZ and ``u`` gates, with as few CZ gates as possible.
 
     Parameters

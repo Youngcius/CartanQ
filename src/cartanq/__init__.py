@@ -36,7 +36,7 @@ The gates of :mod:`cartanq.gates` are at the top level as well, ``cartanq.Canoni
 
     circuit = cartanq.rebase_to_canonical(circuit)
     circuit = cartanq.optimize_locals(cartanq.consolidate_commuting(circuit))
-    cartanq.two_qubit_unitary_to_cx_circuit(unitary)
+    cartanq.synthesize_2q_to_cx(unitary)
     pulses = cartanq.lower_to_ashn(circuit, cartanq.xy_coupling(g=1.0))
 
 The passes behind these functions, e.g. ``OptimizeLocals``, are in the subpackages of
@@ -51,8 +51,8 @@ from typing import TYPE_CHECKING
 
 from . import linalg, pulse, utils
 from .linalg import (
+    CouplingNormalForm,
     KAKDecomposition,
-    NormalForm,
     canonical_decompose,
     canonical_hamiltonian,
     canonical_unitary,
@@ -73,14 +73,14 @@ if TYPE_CHECKING:  # lets editors resolve what is loaded lazily
     from .gates import AshNGate, BGate, CanonicalGate, SQiSWGate
     from .synthesis import (
         SynthesisCost,
-        three_qubit_unitary_to_circuit,
-        two_qubit_unitary_to_b_circuit,
-        two_qubit_unitary_to_canonical_circuit,
-        two_qubit_unitary_to_circuit,
-        two_qubit_unitary_to_cx_circuit,
-        two_qubit_unitary_to_cz_circuit,
-        two_qubit_unitary_to_sqisw_circuit,
-        two_qubit_unitary_to_zzphase_circuit,
+        synthesize_2q,
+        synthesize_2q_to_b,
+        synthesize_2q_to_canonical,
+        synthesize_2q_to_cx,
+        synthesize_2q_to_cz,
+        synthesize_2q_to_sqisw,
+        synthesize_2q_to_zzphase,
+        synthesize_3q,
     )
     from .transforms.lowering import lower_to_ashn
     from .transforms.mapping import map_to_target
@@ -92,16 +92,15 @@ if TYPE_CHECKING:  # lets editors resolve what is loaded lazily
         resynthesize_blocks,
     )
     from .transforms.rebase import (
-        normalize_canonical,
+        rebase,
         rebase_to_b,
         rebase_to_canonical,
-        rebase_to_custom,
+        rebase_to_clifford,
         rebase_to_cx,
         rebase_to_cz,
         rebase_to_sqisw,
         rebase_to_target,
         rebase_to_zzphase,
-        synthesize_clifford_circuit,
     )
 
 __version__ = "0.1.0"
@@ -123,7 +122,7 @@ __all__ = [
     "mirror_coordinates",
     "weyl_coordinates",
     # two-qubit Hamiltonians: normal form and common couplings
-    "NormalForm",
+    "CouplingNormalForm",
     "canonical_hamiltonian",
     "normalize_hamiltonian",
     "xx_coupling",
@@ -142,25 +141,24 @@ __all__ = [
     "SQiSWGate",
     # unitaries as circuits and the cost of a gate, from cartanq.synthesis
     "SynthesisCost",
-    "three_qubit_unitary_to_circuit",
-    "two_qubit_unitary_to_b_circuit",
-    "two_qubit_unitary_to_canonical_circuit",
-    "two_qubit_unitary_to_circuit",
-    "two_qubit_unitary_to_cx_circuit",
-    "two_qubit_unitary_to_cz_circuit",
-    "two_qubit_unitary_to_sqisw_circuit",
-    "two_qubit_unitary_to_zzphase_circuit",
+    "synthesize_2q",
+    "synthesize_2q_to_b",
+    "synthesize_2q_to_canonical",
+    "synthesize_2q_to_cx",
+    "synthesize_2q_to_cz",
+    "synthesize_2q_to_sqisw",
+    "synthesize_2q_to_zzphase",
+    "synthesize_3q",
     # another gate set for a circuit, from cartanq.transforms.rebase
-    "normalize_canonical",
+    "rebase",
     "rebase_to_b",
     "rebase_to_canonical",
-    "rebase_to_custom",
+    "rebase_to_clifford",
     "rebase_to_cx",
     "rebase_to_cz",
     "rebase_to_sqisw",
     "rebase_to_target",
     "rebase_to_zzphase",
-    "synthesize_clifford_circuit",
     # qubit mapping, from cartanq.transforms.mapping
     "map_to_target",
     # optimization of a circuit, from cartanq.transforms.optimize
@@ -182,24 +180,23 @@ _LAZY_NAMES = {
     "CanonicalGate": "gates",
     "SQiSWGate": "gates",
     "SynthesisCost": "synthesis",
-    "three_qubit_unitary_to_circuit": "synthesis",
-    "two_qubit_unitary_to_b_circuit": "synthesis",
-    "two_qubit_unitary_to_canonical_circuit": "synthesis",
-    "two_qubit_unitary_to_circuit": "synthesis",
-    "two_qubit_unitary_to_cx_circuit": "synthesis",
-    "two_qubit_unitary_to_cz_circuit": "synthesis",
-    "two_qubit_unitary_to_sqisw_circuit": "synthesis",
-    "two_qubit_unitary_to_zzphase_circuit": "synthesis",
-    "normalize_canonical": "transforms.rebase",
+    "synthesize_2q": "synthesis",
+    "synthesize_2q_to_b": "synthesis",
+    "synthesize_2q_to_canonical": "synthesis",
+    "synthesize_2q_to_cx": "synthesis",
+    "synthesize_2q_to_cz": "synthesis",
+    "synthesize_2q_to_sqisw": "synthesis",
+    "synthesize_2q_to_zzphase": "synthesis",
+    "synthesize_3q": "synthesis",
+    "rebase": "transforms.rebase",
     "rebase_to_b": "transforms.rebase",
     "rebase_to_canonical": "transforms.rebase",
-    "rebase_to_custom": "transforms.rebase",
+    "rebase_to_clifford": "transforms.rebase",
     "rebase_to_cx": "transforms.rebase",
     "rebase_to_cz": "transforms.rebase",
     "rebase_to_sqisw": "transforms.rebase",
     "rebase_to_target": "transforms.rebase",
     "rebase_to_zzphase": "transforms.rebase",
-    "synthesize_clifford_circuit": "transforms.rebase",
     "map_to_target": "transforms.mapping",
     "absorb_swaps": "transforms.optimize",
     "consolidate_commuting": "transforms.optimize",

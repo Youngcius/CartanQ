@@ -9,25 +9,25 @@ from cartanq.gates import CanonicalGate
 from cartanq.linalg import random_unitary
 from cartanq.synthesis import (
     SynthesisCost,
-    two_qubit_unitary_to_b_circuit,
-    two_qubit_unitary_to_canonical_circuit,
-    two_qubit_unitary_to_circuit,
-    two_qubit_unitary_to_cx_circuit,
-    two_qubit_unitary_to_cz_circuit,
-    two_qubit_unitary_to_sqisw_circuit,
-    two_qubit_unitary_to_zzphase_circuit,
+    synthesize_2q,
+    synthesize_2q_to_b,
+    synthesize_2q_to_canonical,
+    synthesize_2q_to_cx,
+    synthesize_2q_to_cz,
+    synthesize_2q_to_sqisw,
+    synthesize_2q_to_zzphase,
 )
 from cartanq.synthesis.su4syn import _layers
 from conftest import round_off
 
 Q = np.pi / 4
 SYNTHESES = {
-    "cx": (two_qubit_unitary_to_cx_circuit, {"u", "cx"}),
-    "cz": (two_qubit_unitary_to_cz_circuit, {"u", "cz"}),
-    "sqisw": (two_qubit_unitary_to_sqisw_circuit, {"u", "sqisw"}),
-    "b": (two_qubit_unitary_to_b_circuit, {"u", "b"}),
-    "canonical": (two_qubit_unitary_to_canonical_circuit, {"u", "can"}),
-    "zzphase": (two_qubit_unitary_to_zzphase_circuit, {"u", "rzz"}),
+    "cx": (synthesize_2q_to_cx, {"u", "cx"}),
+    "cz": (synthesize_2q_to_cz, {"u", "cz"}),
+    "sqisw": (synthesize_2q_to_sqisw, {"u", "sqisw"}),
+    "b": (synthesize_2q_to_b, {"u", "b"}),
+    "canonical": (synthesize_2q_to_canonical, {"u", "can"}),
+    "zzphase": (synthesize_2q_to_zzphase, {"u", "rzz"}),
 }
 
 
@@ -97,7 +97,7 @@ def test_number_of_cx_gates(rng):
     cost = SynthesisCost([CXGate()], [1.0])
 
     def count(coordinates):
-        circuit = two_qubit_unitary_to_cx_circuit(dressed(coordinates, rng))
+        circuit = synthesize_2q_to_cx(dressed(coordinates, rng))
         controls = [circuit.find_bit(i.qubits[0]).index for i in circuit.data if len(i.qubits) == 2]
         assert controls == [0] * int(cost(coordinates))
         return len(controls)
@@ -121,14 +121,14 @@ def test_cz_circuits_have_as_many_gates_as_cx_circuits(rng):
     points += [random_chamber_point(rng) for _ in range(20)]
     for coordinates in points:
         unitary = dressed(coordinates, rng)
-        count = two_qubit_unitary_to_cz_circuit(unitary).count_ops().get("cz", 0)
+        count = synthesize_2q_to_cz(unitary).count_ops().get("cz", 0)
         assert count == cost(coordinates), coordinates
-        assert count == two_qubit_unitary_to_cx_circuit(unitary).count_ops().get("cx", 0)
+        assert count == synthesize_2q_to_cx(unitary).count_ops().get("cx", 0)
 
 
 def test_number_of_sqisw_gates(rng):
     def count(v):
-        return two_qubit_unitary_to_sqisw_circuit(dressed(v, rng)).num_nonlocal_gates()
+        return synthesize_2q_to_sqisw(dressed(v, rng)).num_nonlocal_gates()
 
     assert count((0, 0, 0)) == 0
     assert count(gates_ref.WEYL_COORDINATES["SQiSW"]) == 1
@@ -141,7 +141,7 @@ def test_number_of_sqisw_gates(rng):
 
 def test_number_of_b_gates(rng):
     def count(v):
-        return two_qubit_unitary_to_b_circuit(dressed(v, rng)).num_nonlocal_gates()
+        return synthesize_2q_to_b(dressed(v, rng)).num_nonlocal_gates()
 
     assert count((0, 0, 0)) == 0
     assert count(gates_ref.WEYL_COORDINATES["B"]) == 1
@@ -153,17 +153,15 @@ def test_number_of_b_gates(rng):
 def test_canonical_circuit_has_the_weyl_coordinates_in_units_of_half_pi(rng):
     for _ in range(10):
         unitary = dressed(random_chamber_point(rng), rng)
-        (gate,) = [i.operation for i in two_qubit_unitary_to_canonical_circuit(unitary) if i.operation.name == "can"]
+        (gate,) = [i.operation for i in synthesize_2q_to_canonical(unitary) if i.operation.name == "can"]
         assert np.allclose(np.pi / 2 * np.array(gate.params), cartanq.weyl_coordinates(unitary), atol=1e-12)
-    assert two_qubit_unitary_to_canonical_circuit(dressed((0, 0, 0), rng)).num_nonlocal_gates() == 0
+    assert synthesize_2q_to_canonical(dressed((0, 0, 0), rng)).num_nonlocal_gates() == 0
 
 
 def test_zzphase_sequences(rng):
     def angles(u):
         return sorted(
-            round(i.operation.params[0] / np.pi, 6)
-            for i in two_qubit_unitary_to_zzphase_circuit(u)
-            if i.operation.name == "rzz"
+            round(i.operation.params[0] / np.pi, 6) for i in synthesize_2q_to_zzphase(u) if i.operation.name == "rzz"
         )
 
     assert angles(dressed((Q, 0, 0), rng)) == [0.5]
@@ -177,12 +175,12 @@ def test_zzphase_where_qiskit_alone_is_off_by_a_percent(rng):
     for t in np.linspace(0.02, 0.99, 25):
         for sign in (1, -1):
             unitary = dressed((t * Q, t * Q, sign * t * Q), rng)
-            assert error(two_qubit_unitary_to_zzphase_circuit(unitary), unitary) < 1e-12
+            assert error(synthesize_2q_to_zzphase(unitary), unitary) < 1e-12
 
 
 def test_refine_repairs_perturbed_layers(rng):
     unitary = random_unitary(4, rng)
-    layers, gates = _layers.split_circuit(two_qubit_unitary_to_sqisw_circuit(unitary))
+    layers, gates = _layers.split_circuit(synthesize_2q_to_sqisw(unitary))
     noisy = _layers._rotate(layers, 1e-2 * rng.normal(size=6 * len(layers)))
     assert error(_layers.layered_circuit(unitary, noisy, gates), unitary) > 1e-3
     refined = _layers.refine(unitary, noisy, gates)
@@ -195,11 +193,11 @@ def test_custom_gate_set(rng):
     targets = [random_unitary(4, rng) for _ in range(5)]
     targets += [dressed(v, rng) for v in gates_ref.WEYL_COORDINATES.values()]
     for unitary in targets:
-        circuit = two_qubit_unitary_to_circuit(unitary, gate_set, costs)
+        circuit = synthesize_2q(unitary, gate_set, costs)
         assert error(circuit, unitary) < 1e-11
     # CX is not symmetric: both orientations have to come out right.
     for unitary in (gates_ref.CNOT, gates_ref.SWAP @ gates_ref.CNOT @ gates_ref.SWAP):
-        circuit = two_qubit_unitary_to_circuit(unitary, gate_set, costs)
+        circuit = synthesize_2q(unitary, gate_set, costs)
         assert circuit.num_nonlocal_gates() == 1
         assert error(circuit, unitary) < 1e-12
 
@@ -211,8 +209,8 @@ def test_custom_gate_set_keeps_the_gates_it_was_given(rng):
     used = set()
     for _ in range(20):
         unitary = random_unitary(4, rng)
-        plain = two_qubit_unitary_to_circuit(unitary, gate_set, costs)
-        named = two_qubit_unitary_to_circuit(unitary, gate_set, costs, names)
+        plain = synthesize_2q(unitary, gate_set, costs)
+        named = synthesize_2q(unitary, gate_set, costs, names)
         assert max(error(plain, unitary), error(named, unitary)) < 1e-12
         kinds = [i.operation.name for i in plain.data if len(i.qubits) == 2]
         renamed = dict(zip(["rzz", "cx", "can"], names))
@@ -228,7 +226,7 @@ def test_custom_gate_set_ignores_accumulated_round_off(rng):
     for _ in range(100):
         local = np.kron(random_unitary(2, rng), random_unitary(2, rng))
         unitary = local.conj().T @ gates_ref.CNOT @ gates_ref.CNOT @ local @ unitary
-    circuit = two_qubit_unitary_to_circuit(unitary, [CXGate()], [1.0])
+    circuit = synthesize_2q(unitary, [CXGate()], [1.0])
     assert circuit.num_nonlocal_gates() == 1
     assert error(circuit, unitary) < 1e-12
 

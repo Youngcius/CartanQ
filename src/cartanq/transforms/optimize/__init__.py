@@ -17,7 +17,7 @@ canonical gates. It may put gates on other pairs of qubits and is for circuits b
 """
 
 from .commuting import AbsorbSwaps, ConsolidateCommuting, absorb_swaps, consolidate_commuting
-from .gauge import OptimizeLocals, optimize_locals
+from .locals import OptimizeLocals, optimize_locals
 from .logical import logical_optimize
 from .resynthesis import ResynthesizeBlocks, resynthesize_blocks
 

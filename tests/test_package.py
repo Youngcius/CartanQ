@@ -21,7 +21,7 @@ def test_import_does_not_load_qiskit():
     "name",
     [
         "gates.CanonicalGate",
-        "synthesis.two_qubit_unitary_to_b_circuit",
+        "synthesis.synthesize_2q_to_b",
         "transforms.rebase.rebase_to_sqisw",
     ],
 )
@@ -33,7 +33,7 @@ def test_top_level_has_what_all_parts_share():
     assert all(hasattr(cartanq, name) for name in cartanq.__all__)
     assert len(set(cartanq.__all__)) == len(cartanq.__all__)
     # The solver of the AshN scheme and general helpers are in their subpackages only.
-    for name in ("solve_pulse", "gate_duration", "implement", "infidelity", "random_hermitian"):
+    for name in ("solve_pulse", "gate_duration", "ashn_pulse", "infidelity", "random_hermitian"):
         assert not hasattr(cartanq, name), name
     assert set(dir(cartanq)) == {*cartanq.__all__, "__version__"}
     assert cartanq.pulse.AshN is cartanq.AshN
@@ -62,14 +62,14 @@ def test_top_level_has_the_functions_of_synthesis_and_transforms():
                 assert getattr(cartanq, name) is value, name
                 assert name in cartanq.__all__, name
     # The passes behind the functions are in their subpackages only.
-    for name in ("OptimizeLocals", "CanopusMapping", "CXSynthesis", "ThreeQubitSynthesis", "AshNLowering"):
+    for name in ("OptimizeLocals", "CanopusMapping", "CXSynthesis", "GenericThreeQubitSynthesis", "AshNLowering"):
         assert not hasattr(cartanq, name), name
 
 
 def test_top_level_functions_are_loaded_on_first_use():
     run(
         "import sys, cartanq; assert 'qiskit' not in sys.modules; "
-        "from cartanq import optimize_locals, rebase_to_canonical, two_qubit_unitary_to_cx_circuit; "
+        "from cartanq import optimize_locals, rebase_to_canonical, synthesize_2q_to_cx; "
         "assert 'qiskit' in sys.modules and 'pytket' not in sys.modules; "
         "assert optimize_locals is cartanq.transforms.optimize.optimize_locals; "
         "assert cartanq.map_to_target is cartanq.transforms.mapping.map_to_target"

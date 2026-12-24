@@ -9,10 +9,10 @@ from ...gates import CanonicalGate
 from ...linalg import canonical_decompose
 from ._layers import layered_circuit, merge_local
 
-__all__ = ["two_qubit_unitary_to_canonical_circuit"]
+__all__ = ["synthesize_2q_to_canonical"]
 
 
-def two_qubit_unitary_to_canonical_circuit(unitary: np.ndarray, atol: float = 1e-12) -> QuantumCircuit:
+def synthesize_2q_to_canonical(unitary: np.ndarray, atol: float = 1e-12) -> QuantumCircuit:
     """Synthesize a two-qubit unitary into one ``CanonicalGate`` (none if it is local) and ``u`` gates.
 
     Parameters

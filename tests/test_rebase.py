@@ -36,7 +36,7 @@ REBASES = {
     "b": (rebase.rebase_to_b, {"u", "b"}),
     "zzphase": (rebase.rebase_to_zzphase, {"u", "rzz"}),
     "custom": (
-        lambda circuit: rebase.rebase_to_custom(circuit, [iSwapGate().power(0.5), iSwapGate()], [0.75, 1.5]),
+        lambda circuit: rebase.rebase(circuit, [iSwapGate().power(0.5), iSwapGate()], [0.75, 1.5]),
         {"u", "xx_plus_yy", "iswap"},
     ),
     "target": (lambda circuit: rebase.rebase_to_target(circuit, ANYWHERE), {"u", "sqisw"}),
@@ -143,11 +143,11 @@ def test_rejects_unbound_parameters(transform):
         ((0.3, 0.2, -0.1), (0.3, 0.2, -0.1)),
     ],
 )
-def test_normalize_canonical(parameters, expected):
+def test_canonical_synthesis_moves_gates_into_the_weyl_chamber(parameters, expected):
     qc = QuantumCircuit(2)
     qc.append(CanonicalGate(*parameters), [0, 1])
     qc.append(CanonicalGate(0.4, 0, 0), [0, 1])
-    result = rebase.normalize_canonical(qc)
+    result = PassManager(rebase.CanonicalSynthesis()).run(qc)
     gates = [i.operation.params for i in result.data if i.operation.name == "can"]
     assert np.allclose(gates, [expected, (0.4, 0, 0)], atol=1e-12)  # not merged
     assert_equal(result, qc)
@@ -164,7 +164,7 @@ def test_clifford_circuits(isa, gates, source):
     for seed in range(6):
         qc = random_clifford_circuit(4, 30, seed=seed)
         canonical = REBASES[source][0](qc)
-        result = rebase.synthesize_clifford_circuit(canonical, isa)
+        result = rebase.rebase_to_clifford(canonical, isa)
         assert set(result.count_ops()) <= gates | {"sx", "s", "sdg", "z"}
         assert_equal(result, qc)
         if isa == "stab":  # one gate per canonical gate, two for SWAP
@@ -178,20 +178,20 @@ def test_clifford_circuits(isa, gates, source):
 def test_clifford_canonical_gates(isa, parameters):
     qc = QuantumCircuit(2)
     qc.append(CanonicalGate(*parameters), [1, 0])
-    assert_equal(rebase.synthesize_clifford_circuit(qc, isa), qc, atol=1e-12)
+    assert_equal(rebase.rebase_to_clifford(qc, isa), qc, atol=1e-12)
 
 
 def test_clifford_synthesis_rejects_other_gates():
     qc = QuantumCircuit(2)
     qc.append(CanonicalGate(0.4, 0, 0), [0, 1])
     with pytest.raises(ValueError, match="equivalent to CX, iSWAP or SWAP"):
-        rebase.synthesize_clifford_circuit(qc)
+        rebase.rebase_to_clifford(qc)
     qc = QuantumCircuit(1)
     qc.t(0)
     with pytest.raises(ValueError, match="not a Clifford gate"):
-        rebase.synthesize_clifford_circuit(qc)
+        rebase.rebase_to_clifford(qc)
     with pytest.raises(ValueError, match="unknown instruction set"):
-        rebase.synthesize_clifford_circuit(qc, "iswap")
+        rebase.rebase_to_clifford(qc, "iswap")
 
 
 def test_logical_optimize_exchanges_qubits_only_if_allowed():
