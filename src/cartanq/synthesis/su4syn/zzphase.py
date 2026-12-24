@@ -7,7 +7,7 @@ from qiskit import QuantumCircuit
 from qiskit.circuit.library import RZZGate
 from qiskit.synthesis import XXDecomposer
 
-from ...linalg import _check_unitary
+from ...linalg import check_unitary
 from ._layers import layered_circuit, refine, split_circuit
 
 __all__ = ["synthesize_2q_to_zzphase"]
@@ -41,6 +41,6 @@ def synthesize_2q_to_zzphase(unitary: np.ndarray) -> QuantumCircuit:
         A 4x4 unitary matrix whose first tensor factor is qubit 0 of the circuit, so that
         ``Operator(circuit.reverse_bits())`` is ``unitary``, global phase included.
     """
-    unitary = _check_unitary(unitary)
+    unitary = check_unitary(unitary, 4)
     layers, gates = split_circuit(_decomposer(unitary, approximate=False).reverse_bits())
     return layered_circuit(unitary, refine(unitary, layers, gates), gates)

@@ -21,8 +21,9 @@ from qiskit.passmanager import ConditionalController
 from qiskit.transpiler import CouplingMap, Layout, PassManager, Target, TransformationPass, passes
 from qiskit.transpiler.exceptions import TranspilerError
 
+from .._common import block_passes
 from ..optimize.commuting import AbsorbSwaps, _merging_passes
-from ..rebase.isa import CanonicalSynthesis, _block_passes
+from ..rebase.isa import CanonicalSynthesis
 from ._model import _AnalyzedGate, _Circuit, _EdgeCosts, _Schedule
 
 __all__ = ["CanopusMapping", "CanopusSwap", "map_to_target"]
@@ -357,7 +358,7 @@ def map_to_target(
         ``max_iterations``.
     """
     tasks = [
-        *_block_passes(CanonicalSynthesis()),
+        *block_passes(CanonicalSynthesis()),
         # lest a SWAP acts on a qubit that has been measured
         passes.BarrierBeforeFinalMeasurements(label=_PROTECTION),
     ]

@@ -21,9 +21,9 @@ from qiskit.transpiler.exceptions import TranspilerError
 from cartanq.gates import BGate, CanonicalGate, SQiSWGate
 from cartanq.synthesis import SynthesisCost
 from cartanq.transforms import rebase
+from cartanq.transforms._common import StableAngles
 from cartanq.transforms.mapping import map_to_target
 from cartanq.transforms.optimize import logical_optimize
-from cartanq.transforms.rebase.isa import _StableAngles
 from cartanq.utils import circuit_cost
 
 #: A target with the same gates on all qubits: a circuit need not be mapped for it.
@@ -347,7 +347,7 @@ def test_single_qubit_gates_get_stable_angles():
     qc.u(1.0, -np.pi, 4.0, 1)
     theta = Parameter("theta")
     qc.u(theta, 0.0, 7.0, 0)
-    result = PassManager([_StableAngles()]).run(qc)
+    result = PassManager([StableAngles()]).run(qc)
     assert result.count_ops() == {"u": 4, "cx": 1}
     first, second = (
         [i.operation.params for i in result.data if i.operation.name == "u" and i.qubits[0] == qubit]
@@ -371,3 +371,12 @@ def test_rebase_leaves_no_trivial_single_qubit_gates(transform):
         if instruction.operation.name == "u":
             matrix = instruction.operation.to_matrix()
             assert not np.allclose(matrix, matrix[0, 0] * np.eye(2), atol=1e-9)
+
+
+def test_rebase_takes_the_fewest_gates_without_costs():
+    pytest.importorskip("gulps")
+    qc = QuantumCircuit(2)
+    qc.iswap(0, 1)
+    result = rebase.rebase(qc, [iSwapGate().power(0.5), iSwapGate()])
+    assert result.num_nonlocal_gates() == 1
+    assert_equal(result, qc)

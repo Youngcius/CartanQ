@@ -6,7 +6,7 @@ This module imports Qiskit, so ``import cartanq`` does not load it.
 from math import pi
 
 import numpy as np
-from qiskit.circuit import QuantumCircuit, QuantumRegister
+from qiskit.circuit import Parameter, QuantumCircuit, QuantumRegister
 from qiskit.circuit._utils import with_gate_array
 from qiskit.circuit.gate import Gate
 from qiskit.circuit.library import UnitaryGate, XXPlusYYGate
@@ -74,6 +74,16 @@ class CanonicalGate(Gate):
         """
         x, y, _ = canonicalize_coordinates(self.weyl_coordinates)
         return 1 if x <= _ATOL else 2 if y <= _ATOL else 4
+
+    @property
+    def is_universal(self) -> bool:
+        """Whether the gate stands for any two-qubit gate: its parameters are three different free ones.
+
+        Each must be a ``Parameter`` of its own. A value, a parameter that occurs twice and an
+        expression such as ``2 * a`` do not count, as they leave less than every gate up to
+        single-qubit gates, or need not leave it.
+        """
+        return len(set(self.params)) == 3 and all(isinstance(value, Parameter) for value in self.params)
 
     def inverse(self, annotated: bool = False):
         return CanonicalGate(-self.params[0], -self.params[1], -self.params[2])

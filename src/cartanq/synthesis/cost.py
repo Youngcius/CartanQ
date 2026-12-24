@@ -8,7 +8,7 @@ from qiskit.quantum_info import Operator
 from qiskit.transpiler import Target
 
 from ..linalg import _as_coordinates, canonicalize_coordinates, weyl_coordinates
-from .su4syn.generic import _gulps_decomposer
+from ._gate_set import gate_costs, gulps_decomposer, target_gates
 
 __all__ = ["SynthesisCost"]
 
@@ -35,7 +35,8 @@ class SynthesisCost:
     Parameters
     ----------
     gate_set, costs:
-        The two-qubit gates available and their costs, for example durations or infidelities.
+        The two-qubit gates available and their costs, for example durations or infidelities. By
+        default 1 each, i.e. the cost is the number of gates.
 
     Examples
     --------
@@ -44,17 +45,16 @@ class SynthesisCost:
     3.0
     """
 
-    def __init__(self, gate_set: list[Gate], costs: list[float]):
-        if len(gate_set) != len(costs) or not gate_set:
-            raise ValueError("gate_set and costs must have the same, nonzero length")
+    def __init__(self, gate_set: list[Gate], costs: list[float] | None = None):
+        costs = gate_costs(gate_set, costs)
         if not all(np.isfinite(cost) and cost >= 0 for cost in costs):
             raise ValueError("costs must be finite and nonnegative")
         self.gate_set = list(gate_set)
-        self.costs = [float(cost) for cost in costs]
+        self.costs = costs
         self._known = self._cheapest_known()
         self._decomposer = None
         if set(self._known) not in ({"cx"}, {"iswap"}, {"cx", "iswap"}, {"sqisw"}, {"b"}):
-            self._decomposer = _gulps_decomposer(self.gate_set, self.costs)
+            self._decomposer = gulps_decomposer(self.gate_set, self.costs)
 
     @classmethod
     def from_target(cls, target: Target, qubits: tuple[int, int]) -> SynthesisCost:
@@ -63,7 +63,7 @@ class SynthesisCost:
         Gates count with their durations or, if the target does not give all of them, once each.
         Directions are ignored, and so are gates with free parameters.
         """
-        gates = _target_gates(target, qubits)
+        gates = target_gates(target, qubits)
         if not gates:
             raise ValueError(
                 f"the target has no two-qubit gate without parameters on qubits {qubits}: pass the cost of the gates"
@@ -118,20 +118,3 @@ class SynthesisCost:
         points = v * [2 / np.pi, 2 / np.pi, -2 / np.pi]
         selection = self._decomposer.select([LocalEquivalenceClass(p) for p in points.tolist()])
         return np.array([cost for cost, _ in selection], dtype=float)
-
-
-def _target_gates(target: Target, qubits: tuple[int, int]) -> tuple[tuple[str, float], ...]:
-    """Names and costs of the gates that :meth:`SynthesisCost.from_target` uses."""
-    durations: dict[str, float | None] = {}
-    for edge in (tuple(qubits), tuple(qubits)[::-1]):
-        if target.qargs is not None and edge not in target.qargs:
-            continue
-        for name in target.operation_names_for_qargs(edge):
-            gate = target.operation_from_name(name)
-            if isinstance(gate, Gate) and gate.num_qubits == 2 and not gate.is_parameterized():
-                properties = target[name].get(edge)
-                known = [durations.get(name), properties and properties.duration]
-                durations[name] = min((d for d in known if d is not None), default=None)
-    if None in durations.values():
-        durations = dict.fromkeys(durations, 1.0)
-    return tuple(sorted(durations.items()))

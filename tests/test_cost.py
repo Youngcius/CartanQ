@@ -122,3 +122,11 @@ def test_rejects_invalid_gate_sets():
     for cost in (-1.0, np.nan, np.inf):
         with pytest.raises(ValueError, match="finite and nonnegative"):
             SynthesisCost([CXGate()], [cost])
+
+
+def test_gates_cost_one_each_by_default():
+    assert SynthesisCost([CXGate(), iSwapGate()]).costs == [1.0, 1.0]
+    count = SynthesisCost([CXGate()])
+    assert [count(v) for v in ((0, 0, 0), (Q, 0, 0), (Q, Q, 0), (Q, Q, Q))] == [0, 1, 2, 3]
+    with pytest.raises(ValueError, match="nonzero length"):
+        SynthesisCost([])

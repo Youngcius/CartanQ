@@ -72,6 +72,9 @@ def test_canonical_gates_by_default():
             if instruction.operation.name == "can":
                 coordinates = np.pi / 2 * np.array(instruction.operation.params, dtype=float)
                 assert cartanq.in_weyl_chamber(coordinates)
+            else:  # the angles of u_angles, as in the circuits on two qubits
+                _, phi, lam = instruction.operation.params
+                assert -np.pi < phi <= np.pi and -np.pi < lam <= np.pi
 
 
 def test_fixed_gates():

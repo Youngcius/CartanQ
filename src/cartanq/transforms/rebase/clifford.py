@@ -12,7 +12,7 @@ from qiskit.quantum_info import Operator
 from qiskit.transpiler import TransformationPass, passes
 
 from ...gates import CanonicalGate
-from .isa import _run_passes
+from .._common import run_passes
 
 __all__ = ["CliffordSynthesis", "rebase_to_clifford"]
 
@@ -116,4 +116,4 @@ def rebase_to_clifford(circuit: QuantumCircuit, isa: str = "cx") -> QuantumCircu
         ``"cx"`` for CX only, or ``"stab"`` to use both CX and iSWAP. The single-qubit gates are
         ``sx``, ``s``, ``sdg`` and ``z``.
     """
-    return _run_passes(circuit, CliffordSynthesis(isa))
+    return run_passes(circuit, CliffordSynthesis(isa))

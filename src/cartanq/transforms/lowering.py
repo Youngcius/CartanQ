@@ -28,7 +28,7 @@ from qiskit.converters import circuit_to_dag
 from qiskit.dagcircuit import DAGCircuit, DAGOpNode
 from qiskit.exceptions import QiskitError
 from qiskit.quantum_info import Operator
-from qiskit.transpiler import TransformationPass, passes
+from qiskit.transpiler import TransformationPass
 from qiskit.transpiler.exceptions import TranspilerError
 
 from ..gates import AshNGate
@@ -36,7 +36,8 @@ from ..linalg import I2, PAULIS, SWAP, Z, _matrix_key
 from ..pulse.ashn import AshN, AshNPulse
 from ..pulse.pmw import _about, _pulses_up_to_rotation, pmw_pulses
 from ..pulse.solver import DEFAULT_MAX_DRIVE_ANGLE
-from .rebase.isa import _run_passes, _single_qubit_passes
+from ..utils.circuits import circuit_to_matrix
+from ._common import consolidation_passes, run_passes, single_qubit_passes
 
 __all__ = ["AshNLowering", "PMWLowering", "lower_to_ashn"]
 
@@ -235,9 +236,8 @@ class _Surroundings:
             self._passing[node._node_id] = None
             op = node.op
             if isinstance(op, Gate) and op.num_qubits == 2 and not node.cargs and not op.is_parameterized():
-                # Qiskit: the first tensor factor is the second qubit of a gate.
                 with contextlib.suppress(QiskitError):
-                    self._passing[node._node_id] = _passing(SWAP @ Operator(op).data @ SWAP)
+                    self._passing[node._node_id] = _passing(circuit_to_matrix(op))
         passing = self._passing[node._node_id]
         found = passing[node.qargs.index(qubit)] if passing else None
         if found is None:
@@ -357,7 +357,7 @@ class PMWLowering(TransformationPass):
     def _more(self, surroundings, gate: np.ndarray, node, qubit, depth: int, hops: int) -> int:
         """How many more pulses the gates behind ``node`` take with ``gate`` in front of them."""
         behind, end = surroundings.run_behind(node, qubit)
-        key = (node._node_id, qubit, depth)
+        key = (node._node_id, qubit, depth, hops)
         if key not in surroundings.counts:
             surroundings.counts[key] = self._plan(surroundings, behind, end, qubit, depth, hops)[0]
         with_gate = self._plan(surroundings, behind @ gate, end, qubit, depth, hops)[0]
@@ -370,12 +370,7 @@ def _lowering_passes(coupling, max_drive_angle: float) -> list:
         coupling = {pair: _scheme(value) for pair, value in coupling.items()}
     else:
         coupling = _scheme(coupling)
-    return [
-        passes.Unroll3qOrMore(),
-        passes.Collect2qBlocks(),
-        passes.ConsolidateBlocks(force_consolidate=True),
-        AshNLowering(coupling, max_drive_angle=max_drive_angle),
-    ]
+    return [*consolidation_passes(), AshNLowering(coupling, max_drive_angle=max_drive_angle)]
 
 
 def lower_to_ashn(
@@ -411,5 +406,5 @@ def lower_to_ashn(
     max_drive_angle:
         That of :class:`AshNLowering`.
     """
-    single_qubit = [PMWLowering(pi_pulse, virtual_z)] if pmw_decompose else _single_qubit_passes()
-    return _run_passes(circuit, *_lowering_passes(coupling, max_drive_angle), *single_qubit)
+    single_qubit = [PMWLowering(pi_pulse, virtual_z)] if pmw_decompose else single_qubit_passes()
+    return run_passes(circuit, *_lowering_passes(coupling, max_drive_angle), *single_qubit)

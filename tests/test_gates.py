@@ -102,6 +102,14 @@ def test_canonical_gate_with_unbound_parameters():
         assert np.allclose(Operator(candidate).data, CanonicalGate(0.4, 0.2, 0.1), atol=1e-12)
 
 
+def test_universal_canonical_gate():
+    a, b, c = Parameter("a"), Parameter("b"), Parameter("c")
+    assert CanonicalGate(a, b, c).is_universal
+    # A value, a parameter that occurs twice and an expression do not leave every gate.
+    for parameters in ((0.5, 0.2, 0.1), (a, b, 0.1), (a, a, b), (2 * a, b, c)):
+        assert not CanonicalGate(*parameters).is_universal
+
+
 def schmidt_rank(matrix):
     """The rank of a two-qubit matrix as a map from the operators on one qubit to those on the other."""
     return np.linalg.matrix_rank(matrix.reshape(2, 2, 2, 2).transpose(0, 2, 1, 3).reshape(4, 4), tol=1e-9)

@@ -39,11 +39,12 @@ The gates of :mod:`cartanq.gates` are at the top level as well, ``cartanq.Canoni
     cartanq.synthesize_2q_to_cx(unitary)
     pulses = cartanq.lower_to_ashn(circuit, cartanq.xy_coupling(g=1.0))
 
-The passes behind these functions, e.g. ``OptimizeLocals``, are in the subpackages of
-:mod:`cartanq.transforms`, the solver of the AshN scheme is in :mod:`cartanq.pulse`, and the
-helpers are in :mod:`cartanq.linalg` and :mod:`cartanq.utils`. ``gates``, ``synthesis`` and
-``transforms`` need Qiskit and are loaded on first use, as are their names at the top level, so
-that ``import cartanq`` loads NumPy and SciPy only.
+``cartanq.circuit_cost`` adds up the cost of the two-qubit gates of a circuit. The passes behind
+the functions above, e.g. ``OptimizeLocals``, are in the subpackages of :mod:`cartanq.transforms`,
+the solver of the AshN scheme is in :mod:`cartanq.pulse`, and the other helpers are in
+:mod:`cartanq.linalg` and :mod:`cartanq.utils`. ``gates``, ``synthesis`` and ``transforms`` need
+Qiskit and are loaded on first use, as are their names at the top level, so that ``import cartanq``
+loads NumPy and SciPy only.
 """
 
 from importlib import import_module
@@ -65,8 +66,10 @@ from .linalg import (
     xxz_coupling,
     xy_coupling,
 )
-from .pulse.ashn import AshN, AshNPulse
+from .pulse.ashn import AshN, AshNPulse, ashn_pulse
 from .pulse.pmw import pmw_pulses
+from .pulse.solver import SingularTargetError, Subscheme
+from .utils.circuits import circuit_cost
 
 if TYPE_CHECKING:  # lets editors resolve what is loaded lazily
     from . import gates, synthesis, transforms
@@ -128,11 +131,16 @@ __all__ = [
     "xx_coupling",
     "xxz_coupling",
     "xy_coupling",
-    # the AshN scheme; its solver is in cartanq.pulse
+    # the AshN scheme, what its pulses report and what it raises; its solver is in cartanq.pulse
     "AshN",
     "AshNPulse",
+    "SingularTargetError",
+    "Subscheme",
+    "ashn_pulse",
     # microwave pulses for a single-qubit gate, from cartanq.pulse
     "pmw_pulses",
+    # the summed cost of the two-qubit gates of a circuit, from cartanq.utils
+    "circuit_cost",
     # what follows needs Qiskit and is loaded on first use
     # two-qubit gates as Qiskit gates, from cartanq.gates
     "AshNGate",

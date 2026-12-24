@@ -351,6 +351,25 @@ def test_gates_pass_a_swap_as_a_whole(rng):
     assert [gate.operation.name for gate in result.data][:2] == ["swap", "swap"]
 
 
+def test_pulse_counts_of_one_budget_are_not_reused_for_another(monkeypatch):
+    """How far a rotation can be moved is part of what the gates behind an operation take."""
+    monkeypatch.setattr(PMWLowering, "_HOPS", 2)  # a small budget keeps the circuit short
+    qc = QuantumCircuit(2)
+    qc.sx(0)
+    for _ in range(3):
+        qc.swap(0, 1)
+    qc.h(1)
+    qc.cz(0, 1)
+    qc.h(1)
+    qc.swap(0, 1)
+    qc.cz(0, 1)
+    qc.h(0)
+    qc.swap(0, 1)
+    result = lower_single(qc)
+    assert same(result, qc)
+    assert count(result) == 3  # 4 if the counts of another budget are taken
+
+
 @pytest.mark.parametrize("pi_pulse", [True, False])
 def test_rotations_left_over_save_pulses(pi_pulse, rng):
     for gate in ("cz", "cx", "iswap", "swap"):

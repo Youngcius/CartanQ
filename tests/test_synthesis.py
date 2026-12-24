@@ -202,6 +202,20 @@ def test_custom_gate_set(rng):
         assert error(circuit, unitary) < 1e-12
 
 
+def test_custom_gate_set_has_the_fewest_gates_by_default(rng):
+    pytest.importorskip("gulps")
+    for coordinates, count in (((Q, 0, 0), 1), ((Q, Q, 0), 2), ((Q, Q, Q), 3)):
+        unitary = dressed(coordinates, rng)
+        circuit = synthesize_2q(unitary, [CXGate()])
+        assert circuit.num_nonlocal_gates() == count
+        assert error(circuit, unitary) < 1e-11
+    # One iSWAP gate, not two √iSWAP gates, which cost as much at their durations.
+    circuit = synthesize_2q(dressed((Q, Q, 0), rng), [iSwapGate().power(0.5), iSwapGate()])
+    assert circuit.count_ops()["iswap"] == circuit.num_nonlocal_gates() == 1
+    with pytest.raises(ValueError, match="nonzero length"):
+        synthesize_2q(unitary, [CXGate()], [1.0, 2.0])
+
+
 def test_custom_gate_set_keeps_the_gates_it_was_given(rng):
     pytest.importorskip("gulps")
     gate_set = [RZZGate(np.pi / 6), CXGate(), CanonicalGate(0.5, 0.3, 0.1)]

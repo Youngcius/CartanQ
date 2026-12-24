@@ -138,12 +138,11 @@ rebase_to_canonical(circuit)             # CanonicalGate and u gates
 ```
 
 `SynthesisCost` gives the cost of the cheapest sequence over a gate set, for one unitary or Weyl coordinate or an
-array of them, and `cartanq.utils.circuit_cost` adds it up over the two-qubit gates of a circuit:
+array of them, and `cartanq.circuit_cost` adds it up over the two-qubit gates of a circuit:
 
 ```python
 from qiskit.circuit.library import CXGate, iSwapGate
-from cartanq import SynthesisCost
-from cartanq.utils import circuit_cost
+from cartanq import SynthesisCost, circuit_cost
 
 cost = SynthesisCost([CXGate(), iSwapGate()], [1.0, 1.5])
 cost(U)                                  # 3.0 for a generic U
@@ -152,7 +151,9 @@ circuit_cost(circuit, cost)              # (2.0, 2.0): in total, and along the l
 circuit_cost(circuit, scheme.duration)   # the same with the durations of AshN pulses
 ```
 
-CX, iSWAP, {CX, iSWAP}, √iSWAP and B are evaluated in closed form, other gate sets with GULPS.
+CX, iSWAP, {CX, iSWAP}, √iSWAP and B are evaluated in closed form, other gate sets with GULPS. The costs are optional
+wherever a gate set is given, here and in `synthesize_2q`, `synthesize_3q`, `rebase` and `resynthesize_blocks`:
+without them every gate costs 1.
 
 The synthesis functions follow the convention below: the first tensor factor of `U` is qubit 0 of the circuit, so
 `cartanq.utils.circuit_to_matrix(circuit)` equals `U`, global phase included. The rebase functions take and return ordinary
@@ -339,7 +340,7 @@ scheme.implement(U, mirror="auto")       # mirror only near-identity or singular
 - **Exceptional targets.** For couplings with `a ≠ b`, a thin set of targets on the wall `x = y` of the Weyl chamber
   has no finite time-optimal solution: the EA equation has no root, and the drive angle of nearby targets diverges.
   This is a numerical observation made while building the package, not a statement from the paper. `solve_pulse`
-  bounds the drive angle `(|Ω| + |δ|) τ` by `max_drive_angle` (default `32π`) and raises `SingularTargetError`
+  bounds the drive angle `(|Ω| + |δ|) τ` by `max_drive_angle` (default `32π`) and raises `cartanq.SingularTargetError`
   beyond it; `mirror="auto"` falls back to mirroring in that case.
 
 ## Three-qubit synthesis
@@ -446,19 +447,20 @@ experiments/       benchmark scripts, results and figures, with old circuits und
 
 The top level has what all parts share: the KAK decomposition and the Weyl chamber (`canonical_decompose`,
 `weyl_coordinates`, `mirror_coordinates`, `canonical_unitary`, ...), the normal form of coupling Hamiltonians
-(`normalize_hamiltonian`, `xy_coupling`, ...) and `AshN`. The gates of `cartanq.gates` are there as well
+(`normalize_hamiltonian`, `xy_coupling`, ...) and `AshN` with `AshNPulse`, `Subscheme` and `SingularTargetError`,
+as well as `circuit_cost`. The gates of `cartanq.gates` are there as well
 (`cartanq.CanonicalGate`, `cartanq.SQiSWGate`, `cartanq.BGate`, `cartanq.AshNGate`), and so is every function of
 `cartanq.synthesis` and `cartanq.transforms` that takes a matrix or a circuit, e.g. `cartanq.rebase_to_canonical`,
 `cartanq.optimize_locals` and `cartanq.synthesize_2q_to_cx`; these need Qiskit and are loaded on first use.
 The passes behind the functions (`OptimizeLocals`, `CanopusMapping`, ...), the solver of the AshN scheme and the
-helpers of `cartanq.linalg` and `cartanq.utils` are in their modules:
+other helpers of `cartanq.linalg` and `cartanq.utils` are in their modules:
 
 | Module | Contents |
 |---|---|
 | `cartanq.pulse.ashn` | `AshN` (the scheme for one device coupling), `AshNPulse` (the result), `ashn_pulse` |
 | `cartanq.pulse.solver` | `solve_pulse`, `gate_duration`, `select_subscheme`: lines 3–32 of Algorithm 1 in the canonical frame |
 | `cartanq.pulse.pmw` | `pmw_pulses`: a single-qubit gate as microwave pulses with a phase, with the angles π/2 and π (arXiv:2105.02398) |
-| `cartanq.linalg` | KAK decomposition `canonical_decompose`, `weyl_coordinates`, `mirror_coordinates`; Pauli matrices, `canonical_unitary`; `normalize_hamiltonian` for the normal form of a coupling Hamiltonian, `xy_coupling`, `xx_coupling`, `xxz_coupling`; Haar-random `random_unitary` and `random_special_unitary`, random Hermitian matrices; fidelity helpers |
+| `cartanq.linalg` | KAK decomposition `canonical_decompose`, `weyl_coordinates`, `mirror_coordinates`; Pauli matrices, `canonical_unitary`; `normalize_hamiltonian` for the normal form of a coupling Hamiltonian, `xy_coupling`, `xx_coupling`, `xxz_coupling`; Haar-random `random_unitary` and `random_special_unitary`, random Hermitian matrices; fidelity helpers; `check_unitary` |
 | `cartanq.utils.circuits` | `circuit_to_matrix`: the matrix of a Qiskit circuit in the qubit order of this package; `circuit_cost`: the cost of a circuit, in total and along its longest path; `qiskit_to_tket`, `tket_to_qiskit` |
 | `cartanq.utils.topologies` | `{chain,heavy_hex,square,full}_coupling_map(size)`: Qiskit coupling maps of common devices with any number of qubits |
 | `cartanq.gates` | Qiskit gates `CanonicalGate`, `SQiSWGate`, `BGate`. `CanonicalGate(tx, ty, tz)` takes Weyl coordinates in units of π/2; `CanonicalGate.from_weyl(x, y, z)` takes them in radians, like the rest of the package. `AshNGate(pulse)`: the evolution of a device while an `AshNPulse` is on |

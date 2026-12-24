@@ -84,14 +84,14 @@ def split_circuit(circuit: QuantumCircuit) -> tuple[list[Layer], list[PlacedGate
     return [tuple(layer) for layer in layers], gates
 
 
-def _rotation(vector: np.ndarray) -> np.ndarray:
-    """``exp(-i v·σ)``."""
-    angle = np.linalg.norm(vector)
-    return np.cos(angle) * I2 - 1j * np.sinc(angle / np.pi) * np.tensordot(vector, PAULIS, 1)
+def rotation(vectors: np.ndarray) -> np.ndarray:
+    """``exp(-i v·σ)`` for vectors of shape ``(..., 3)``."""
+    angle = np.linalg.norm(vectors, axis=-1)[..., None, None]
+    return np.cos(angle) * I2 - 1j * np.sinc(angle / np.pi) * np.tensordot(vectors, PAULIS, 1)
 
 
 def _rotate(layers: list[Layer], angles: np.ndarray) -> list[Layer]:
-    return [(_rotation(v[:3]) @ u1, _rotation(v[3:]) @ u2) for (u1, u2), v in zip(layers, angles.reshape(-1, 6))]
+    return [(rotation(v[:3]) @ u1, rotation(v[3:]) @ u2) for (u1, u2), v in zip(layers, angles.reshape(-1, 6))]
 
 
 def _linearize(unitary: np.ndarray, layers: list[Layer], matrices: list[np.ndarray]):

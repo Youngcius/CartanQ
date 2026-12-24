@@ -15,21 +15,19 @@ from __future__ import annotations
 
 import numpy as np
 from qiskit import QuantumCircuit
-from qiskit.circuit import Gate, Parameter
+from qiskit.circuit import Gate
 from qiskit.circuit.library import UGate
-from qiskit.quantum_info import Operator
-from qiskit.synthesis import OneQubitEulerDecomposer
 
 from ...gates import CanonicalGate
-from ...linalg import I2, PAULI_PAIRS, PAULIS, canonical_decompose, canonical_unitary
-from ..su4syn._layers import gate_matrix
+from ...linalg import I2, PAULI_PAIRS, PAULIS, canonical_decompose, canonical_unitary, u_angles
+from ...utils.circuits import circuit_to_matrix
+from ..su4syn._layers import gate_matrix, rotation
 
 _PAULIS = np.array(PAULIS)
 _PAULI_PAIRS = np.array(PAULI_PAIRS)
 _NO_GENERATORS = np.zeros((0, 4, 4), dtype=complex)
 _UPPER = np.triu_indices(8, 1)
 _DIAGONAL = np.diag_indices(8)
-_euler = OneQubitEulerDecomposer(basis="U")
 
 _ATOL = 1e-12  # on Weyl coordinates, as in the synthesis functions
 _IDENTITY = 1e-14  # entrywise deviation up to which a single-qubit gate is left out
@@ -53,12 +51,6 @@ def embed(matrix: np.ndarray, qubits) -> np.ndarray:
 
 #: The Pauli matrices on each qubit: the generators of the rotations of single-qubit gates.
 _ROTATIONS = [embed(_PAULIS, [q]) for q in range(3)]
-
-
-def _rotation(vectors: np.ndarray) -> np.ndarray:
-    """``exp(-i v·σ)`` for vectors of shape ``(..., 3)``."""
-    angle = np.linalg.norm(vectors, axis=-1)[..., None, None]
-    return np.cos(angle) * I2 - 1j * np.sinc(angle / np.pi) * np.tensordot(vectors, _PAULIS, 1)
 
 
 def _hermitian_vector(matrices: np.ndarray) -> np.ndarray:
@@ -136,8 +128,7 @@ def gate_model(gate: Gate) -> GateModel | CanonicalModel:
     """What the fit needs to know about a two-qubit gate of Qiskit, with or without parameters."""
     if not isinstance(gate, Gate) or gate.num_qubits != 2:
         raise ValueError(f"expected a two-qubit gate, got {gate!r}")
-    free = isinstance(gate, CanonicalGate) and len(set(gate.params)) == 3
-    if free and all(isinstance(value, Parameter) for value in gate.params):
+    if isinstance(gate, CanonicalGate) and gate.is_universal:
         return CanonicalModel()
     return GateModel(gate)
 
@@ -157,14 +148,14 @@ class Ansatz:
     @classmethod
     def random(cls, layers, rng: np.random.Generator) -> Ansatz:
         """The gates of ``layers`` with random values for everything that is free."""
-        ansatz = cls((), _rotation(rng.normal(size=(3, 3))), [])
+        ansatz = cls((), rotation(rng.normal(size=(3, 3))), [])
         for model, qubits in layers:
             ansatz = ansatz.extended(model, qubits, rng)
         return ansatz
 
     def extended(self, model: GateModel | CanonicalModel, qubits: tuple[int, int], rng) -> Ansatz:
         """This ansatz followed by another gate with random values."""
-        locals_ = np.concatenate([self.locals_, _rotation(rng.normal(size=(2, 3)))])
+        locals_ = np.concatenate([self.locals_, rotation(rng.normal(size=(2, 3)))])
         params = [*self.params, rng.normal(size=model.num_params)]
         return Ansatz((*self.layers, (model, qubits)), locals_, params)
 
@@ -177,7 +168,7 @@ class Ansatz:
             params.append(values + step[position : position + model.num_params])
             position += model.num_params + 6
             rotations[3 + 2 * k : 5 + 2 * k] = step[position - 6 : position].reshape(2, 3)
-        return Ansatz(self.layers, _rotation(rotations) @ self.locals_, params)
+        return Ansatz(self.layers, rotation(rotations) @ self.locals_, params)
 
 
 def linearize(target: np.ndarray, ansatz: Ansatz) -> tuple[float, np.ndarray, np.ndarray]:
@@ -259,7 +250,7 @@ def to_circuit(target: np.ndarray, ansatz: Ansatz) -> QuantumCircuit:
 
     def flush(qubit: int) -> None:
         if not np.allclose(pending[qubit], pending[qubit][0, 0] * I2, rtol=0, atol=_IDENTITY):
-            circuit.append(UGate(*_euler.angles(pending[qubit])), [qubit])
+            circuit.append(UGate(*u_angles(pending[qubit])[:3]), [qubit])
         pending[qubit] = I2
 
     for k, (model, qubits) in enumerate(ansatz.layers):
@@ -274,5 +265,5 @@ def to_circuit(target: np.ndarray, ansatz: Ansatz) -> QuantumCircuit:
             pending[qubit] = ansatz.locals_[3 + 2 * k + i] @ after[i] @ pending[qubit]
     for qubit in range(3):
         flush(qubit)
-    circuit.global_phase = np.angle(np.vdot(Operator(circuit).reverse_qargs().data, target))
+    circuit.global_phase = np.angle(np.vdot(circuit_to_matrix(circuit), target))
     return circuit

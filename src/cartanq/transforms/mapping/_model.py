@@ -19,14 +19,15 @@ from qiskit.transpiler import CouplingMap, Target
 from qiskit.transpiler.exceptions import TranspilerError
 
 from ...linalg import I2, mirror_coordinates
-from ...synthesis.cost import SynthesisCost, _target_gates
-from ..optimize.commuting import _Block, _rotations_commute
+from ...synthesis._gate_set import target_gates
+from ...synthesis.cost import SynthesisCost
+from .._common import Block, rotations_commute
 
 
 class _Analysis(NamedTuple):
     """A two-qubit gate as routing sees it. The costs are lists with a number per kind of edge."""
 
-    block: _Block
+    block: Block
     cost: list[float]
     mirror_cost: list[float]  # of the gate and a SWAP as one gate
 
@@ -43,7 +44,7 @@ class _EdgeCosts:
             kinds = dict.fromkeys(edges, "cost")
             functions = {"cost": cost}
         elif isinstance(target, Target):
-            kinds = {edge: _target_gates(target, edge) for edge in edges}
+            kinds = {edge: target_gates(target, edge) for edge in edges}
             functions = {}
             for edge, kind in kinds.items():
                 if kind not in functions:
@@ -80,7 +81,7 @@ class _EdgeCosts:
                 matrix = Operator(node.op).data
                 key = matrix.tobytes()
                 if key not in self._analyzed and key not in new:
-                    new[key] = _Block((1, 0), matrix)  # Qiskit: the second qubit is first
+                    new[key] = Block((1, 0), matrix)  # Qiskit: the second qubit is first
             elif len(node.qargs) > 1 and not getattr(node.op, "_directive", False):
                 raise TranspilerError(f"cannot route '{node.op.name}' on {len(node.qargs)} qubits; unroll it first")
             keys.append(key)
@@ -161,7 +162,7 @@ class _Circuit:
                 axis, local = block.rotation(i)
                 axis = frame.conj().T @ axis @ frame
                 for number, other, other_sine in found:  # noqa: B007 (read after the loop)
-                    if _rotations_commute(axis, sine, other, other_sine):
+                    if rotations_commute(axis, sine, other, other_sine):
                         break
                 else:
                     number, count = count, count + 1

@@ -19,6 +19,8 @@ from qiskit.circuit import Gate, Parameter
 from qiskit.transpiler import CouplingMap
 
 from ...gates import CanonicalGate
+from ...linalg import check_unitary
+from .._gate_set import gate_costs
 from ._fit import Ansatz, fit, gate_model, to_circuit
 
 __all__ = ["synthesize_3q"]
@@ -97,11 +99,7 @@ def synthesize_3q(
     >>> synthesize_3q(toffoli, [CXGate()]).count_ops()["cx"]
     6
     """
-    target = np.asarray(unitary, dtype=complex)
-    if target.shape != (8, 8):
-        raise ValueError(f"expected an 8x8 matrix, got shape {target.shape}")
-    if not np.allclose(target.conj().T @ target, np.eye(8), atol=1e-8, rtol=0):
-        raise ValueError("matrix is not unitary")
+    target = check_unitary(unitary, 8)
     if gate_set is None:
         gate_set = [CanonicalGate(*(Parameter(name) for name in ("tx", "ty", "tz")))]
     rng = np.random.default_rng(seed)
@@ -111,9 +109,7 @@ def synthesize_3q(
         ansatz, error = _fit_template(target, layers, tol, starts or _TEMPLATE_STARTS, rng)
         limits = "the template does not reach"
     else:
-        costs = [1.0] * len(gate_set) if costs is None else [float(cost) for cost in costs]
-        if len(costs) != len(gate_set) or not gate_set:
-            raise ValueError("gate_set and costs must have the same, nonzero length")
+        costs = gate_costs(gate_set, costs)
         if tol is None or not all(np.isfinite(cost) and cost > 0 for cost in costs):
             raise ValueError("a search needs a tolerance, and costs that are finite and positive")
         models = [(gate_model(gate), cost) for gate, cost in zip(gate_set, costs, strict=True)]

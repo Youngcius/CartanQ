@@ -21,7 +21,7 @@ from qiskit.quantum_info import Operator
 from qiskit.transpiler import TransformationPass
 
 from ...linalg import I2
-from ..rebase.isa import _run_passes, _single_qubit_passes
+from .._common import run_passes, single_qubit_passes
 
 __all__ = ["OptimizeLocals", "optimize_locals"]
 
@@ -165,4 +165,4 @@ def optimize_locals(circuit: QuantumCircuit) -> QuantumCircuit:
     :func:`~cartanq.transforms.rebase.rebase_to_canonical`, whose single-qubit gates around a
     canonical gate are one choice out of many.
     """
-    return _run_passes(circuit, OptimizeLocals(), *_single_qubit_passes())
+    return run_passes(circuit, OptimizeLocals(), *single_qubit_passes())

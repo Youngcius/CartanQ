@@ -33,10 +33,14 @@ def test_top_level_has_what_all_parts_share():
     assert all(hasattr(cartanq, name) for name in cartanq.__all__)
     assert len(set(cartanq.__all__)) == len(cartanq.__all__)
     # The solver of the AshN scheme and general helpers are in their subpackages only.
-    for name in ("solve_pulse", "gate_duration", "ashn_pulse", "infidelity", "random_hermitian"):
+    for name in ("solve_pulse", "gate_duration", "infidelity", "random_hermitian"):
         assert not hasattr(cartanq, name), name
     assert set(dir(cartanq)) == {*cartanq.__all__, "__version__"}
     assert cartanq.pulse.AshN is cartanq.AshN
+    assert cartanq.pulse.ashn_pulse is cartanq.ashn_pulse
+    assert cartanq.pulse.SingularTargetError is cartanq.SingularTargetError
+    assert cartanq.pulse.Subscheme is cartanq.Subscheme
+    assert cartanq.utils.circuit_cost is cartanq.circuit_cost
     assert cartanq.pulse.pmw_pulses is cartanq.pmw_pulses
     assert cartanq.linalg.weyl_coordinates is cartanq.weyl_coordinates
 

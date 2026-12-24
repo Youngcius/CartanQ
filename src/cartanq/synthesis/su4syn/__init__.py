@@ -6,7 +6,7 @@
   one family of gates each.
 """
 
-from .berkeley import synthesize_2q_to_b
+from .b import synthesize_2q_to_b
 from .canonical import synthesize_2q_to_canonical
 from .cx import synthesize_2q_to_cx, synthesize_2q_to_cz
 from .generic import synthesize_2q

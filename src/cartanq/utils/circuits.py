@@ -22,6 +22,7 @@ from ..linalg import weyl_coordinates
 if TYPE_CHECKING:
     import pytket
     from qiskit import QuantumCircuit
+    from qiskit.circuit import Gate
 
 __all__ = ["circuit_cost", "circuit_to_matrix", "qiskit_to_tket", "tket_to_qiskit"]
 
@@ -52,8 +53,8 @@ _SAME_GATES = {
 _TO_TKET = {name: op_type for op_type, (name, _) in _SAME_GATES.items()}
 
 
-def circuit_to_matrix(circuit: QuantumCircuit) -> np.ndarray:
-    """Return the matrix of a circuit in the convention of this package, global phase included.
+def circuit_to_matrix(circuit: QuantumCircuit | Gate) -> np.ndarray:
+    """Return the matrix of a circuit or gate in the convention of this package, global phase included.
 
     The first tensor factor is qubit 0 (big-endian), while ``Operator(circuit)`` of Qiskit has it last.
     The circuit must not contain measurements or resets.

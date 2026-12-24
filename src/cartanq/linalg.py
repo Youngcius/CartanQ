@@ -61,6 +61,7 @@ __all__ = [
     "canonical_hamiltonian",
     "canonical_unitary",
     "canonicalize_coordinates",
+    "check_unitary",
     "equal_up_to_global_phase",
     "evolution_operator",
     "in_weyl_chamber",
@@ -136,6 +137,21 @@ def evolution_operator(hamiltonian: np.ndarray, time: float) -> np.ndarray:
     hamiltonian = np.asarray(hamiltonian, dtype=complex)
     energies, states = np.linalg.eigh((hamiltonian + hamiltonian.conj().T) / 2)
     return (states * np.exp(-1j * time * energies)) @ states.conj().T
+
+
+def check_unitary(u: np.ndarray, dim: int | None = None) -> np.ndarray:
+    """Return ``u`` as a complex array; raise ``ValueError`` if it is not a unitary matrix.
+
+    With ``dim``, the matrix has to be ``dim x dim``.
+    """
+    u = np.asarray(u, dtype=complex)
+    if dim is not None and u.shape != (dim, dim):
+        raise ValueError(f"expected a matrix of size {dim}x{dim}, got shape {u.shape}")
+    if u.ndim != 2 or u.shape[0] != u.shape[1]:
+        raise ValueError(f"expected a square matrix, got shape {u.shape}")
+    if not np.allclose(u.conj().T @ u, np.eye(len(u)), atol=1e-8, rtol=0):
+        raise ValueError("matrix is not unitary")
+    return u
 
 
 def infidelity(u: np.ndarray, v: np.ndarray) -> float:
@@ -482,15 +498,6 @@ class _Frame:
         return KAKDecomposition(complex(phase / abs(phase)), l1, l2, (x, y, z), r1, r2)
 
 
-def _check_unitary(unitary: np.ndarray) -> np.ndarray:
-    u = np.asarray(unitary, dtype=complex)
-    if u.shape != (4, 4):
-        raise ValueError(f"expected a 4x4 matrix, got shape {u.shape}")
-    if not np.allclose(u.conj().T @ u, np.eye(4), atol=1e-8, rtol=0):
-        raise ValueError("matrix is not unitary")
-    return u
-
-
 def _angle(z):
     """``numpy.angle`` with values in ``(-π + _CUT, π + _CUT]``.
 
@@ -598,7 +605,7 @@ def canonical_decompose(unitary: np.ndarray, *, atol: float = 1e-12) -> KAKDecom
     chamber such as CX, iSWAP or SWAP. Which ones are returned is a matter of fixed conventions,
     so that matrices that differ by round-off get factors that differ by round-off.
     """
-    u = _check_unitary(unitary)
+    u = check_unitary(unitary, 4)
     frame = _raw_frame(u)
     frame.to_weyl_chamber(atol)
     return frame.finalize(u)
@@ -614,7 +621,7 @@ def _decompose_near(
     is compared with a target sitting on (or next to) that face, the mirrored
     representative may be the one that is numerically close to the target.
     """
-    u = _check_unitary(unitary)
+    u = check_unitary(unitary, 4)
     frame = _raw_frame(u)
     frame.to_weyl_chamber(atol)
     x, y, z = frame.v

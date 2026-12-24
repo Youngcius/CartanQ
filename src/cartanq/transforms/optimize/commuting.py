@@ -22,8 +22,6 @@ No gate leaves its pair of qubits, so that a routed circuit stays routed.
 from __future__ import annotations
 
 from collections.abc import Callable
-from dataclasses import dataclass
-from functools import cached_property
 
 import numpy as np
 from qiskit import QuantumCircuit
@@ -33,71 +31,16 @@ from qiskit.dagcircuit import DAGCircuit, DAGOpNode
 from qiskit.quantum_info import Operator
 from qiskit.transpiler import TransformationPass, passes
 
-from ...linalg import I2, SWAP, KAKDecomposition, X, canonical_decompose, weyl_coordinates
-from ..rebase.isa import CanonicalSynthesis, _run_passes, _single_qubit_passes
+from ...linalg import weyl_coordinates
+from .._common import Block, rotations_commute, run_passes, single_qubit_passes, unit_cost
+from ..rebase.isa import CanonicalSynthesis
 
 __all__ = ["AbsorbSwaps", "ConsolidateCommuting", "absorb_swaps", "consolidate_commuting"]
 
-_ATOL = 1e-12
 _SLACK = 1e-9  # relative, on times: sums of the same costs in another order differ by round-off
 
 
-@dataclass(eq=False)
-class _Block:
-    """A two-qubit unitary; the first tensor factor is ``qargs[0]``.
-
-    ``cost`` is the time that the block takes. :class:`_Times` fills it in where it is needed, and
-    single-qubit gates do not change it.
-    """
-
-    qargs: tuple
-    matrix: np.ndarray
-    cost: float | None = None
-
-    @cached_property
-    def kak(self) -> KAKDecomposition:
-        return canonical_decompose(self.matrix)
-
-    @property
-    def is_swap(self) -> bool:
-        """Whether this is a SWAP up to single-qubit gates."""
-        return np.abs(np.abs(self.kak.coordinates) - np.pi / 4).max() <= _ATOL
-
-    @property
-    def is_rotation(self) -> bool:
-        """Whether this is ``exp(-iθ P⊗Q)`` up to single-qubit gates."""
-        return np.abs(self.kak.coordinates[1:]).max() <= _ATOL
-
-    def rotation(self, qubit) -> tuple[np.ndarray, np.ndarray]:
-        """Axis on ``qubit`` of a block that is a rotation, and the single-qubit gate after it."""
-        kak = self.kak
-        a, b = (kak.a1, kak.b1) if qubit == self.qargs[0] else (kak.a2, kak.b2)
-        return b.conj().T @ X @ b, a @ b
-
-    def dressed(self, qubit, after: np.ndarray, before: np.ndarray = I2) -> _Block:
-        """The block between two single-qubit gates on ``qubit``."""
-        if qubit == self.qargs[0]:
-            return _Block(self.qargs, np.kron(after, I2) @ self.matrix @ np.kron(before, I2), self.cost)
-        return _Block(self.qargs, np.kron(I2, after) @ self.matrix @ np.kron(I2, before), self.cost)
-
-    def then(self, other: _Block) -> _Block:
-        """One block for this one followed by another one on the same pair."""
-        matrix = other.matrix if other.qargs == self.qargs else SWAP @ other.matrix @ SWAP
-        return _Block(self.qargs, matrix @ self.matrix)
-
-
-def _rotations_commute(axis: np.ndarray, sine: float, other_axis: np.ndarray, other_sine: float) -> bool:
-    """Whether two rotations ``exp(-iθ P⊗Q)`` that share one qubit commute.
-
-    ``axis`` and ``other_axis`` are their axes on that qubit, ``sine`` and ``other_sine`` the sines
-    of their angles: the commutator of the gates is that of the axes times the two sines. Routing
-    tells by the same rule which SWAPs will merge.
-    """
-    commutator = np.abs(axis @ other_axis - other_axis @ axis).max()
-    return abs(sine * other_sine) * commutator <= _ATOL
-
-
-def _exchange(first: _Block, second: _Block) -> tuple[_Block, _Block] | None:
+def _exchange(first: Block, second: Block) -> tuple[Block, Block] | None:
     """Blocks on the same qubits as ``second`` and ``first``, in this order, with the same product.
 
     The blocks must share one qubit. None if they cannot be exchanged.
@@ -110,20 +53,15 @@ def _exchange(first: _Block, second: _Block) -> tuple[_Block, _Block] | None:
     # The axis of the second rotation in front of the first block's single-qubit gates
     other_axis = local.conj().T @ other_axis @ local
     sine, other_sine = np.sin(first.kak.coordinates[0]), np.sin(second.kak.coordinates[0])
-    if not _rotations_commute(axis, sine, other_axis, other_sine):
+    if not rotations_commute(axis, sine, other_axis, other_sine):
         return None
     undo = (other_local @ local).conj().T
     return second.dressed(shared, undo, local), first.dressed(shared, other_local)
 
 
-def _count(coordinates: np.ndarray) -> float:
-    """One for a gate with these Weyl coordinates, zero if it is a product of single-qubit gates."""
-    return float(np.abs(coordinates).max() > _ATOL)
-
-
 def _wires(item) -> tuple:
     """The qubits and classical bits of a block or node."""
-    return item.qargs if isinstance(item, _Block) else (*item.qargs, *item.cargs)
+    return item.qargs if isinstance(item, Block) else (*item.qargs, *item.cargs)
 
 
 class _Times:
@@ -147,7 +85,7 @@ class _Times:
             wires = _wires(item)
             ready.append(tuple(free.get(wire, 0.0) for wire in wires))
             end = max(ready[-1], default=0.0)
-            if isinstance(item, _Block):
+            if isinstance(item, Block):
                 if item.cost is None:
                     item.cost = float(self.cost(weyl_coordinates(item.matrix)))
                 end += item.cost
@@ -158,7 +96,7 @@ class _Times:
         """Count an item that was appended to the list."""
         self.ready += self._follow([item], self.free)
 
-    def replace(self, items: list, position: int, window: list, block: _Block | None = None) -> bool:
+    def replace(self, items: list, position: int, window: list, block: Block | None = None) -> bool:
         """Count ``window`` in place of the items from ``position`` on, and tell whether this was done.
 
         ``block`` is a block that ``window`` holds merged into another one. It is then counted only
@@ -179,7 +117,7 @@ class _Times:
         return True
 
 
-def _meet(window: list, between: list[int], block: _Block) -> list | None:
+def _meet(window: list, between: list[int], block: Block) -> list | None:
     """``window`` with ``block``, which follows it, merged into its first block on the same pair.
 
     ``between`` are the positions of the blocks that share one qubit with the pair, latest first.
@@ -212,7 +150,7 @@ def _meet(window: list, between: list[int], block: _Block) -> list | None:
     return window
 
 
-def _append_block(items: list, block: _Block, reach: str = "all", times: _Times | None = None) -> None:
+def _append_block(items: list, block: Block, reach: str = "all", times: _Times | None = None) -> None:
     """Append a block, or merge it with the last block on the same pair if the two can meet.
 
     They can if the blocks between them, which share one qubit with the pair, let them pass, see
@@ -227,7 +165,7 @@ def _append_block(items: list, block: _Block, reach: str = "all", times: _Times 
         item = items[position]
         if pair.isdisjoint(item.qargs):
             continue
-        if not isinstance(item, _Block):
+        if not isinstance(item, Block):
             break
         if set(item.qargs) != pair:
             between.append(position)
@@ -247,7 +185,7 @@ def _append_local(items: list, node: DAGOpNode) -> None:
     (qubit,) = node.qargs
     for i in range(len(items) - 1, -1, -1):
         if qubit in items[i].qargs:
-            if isinstance(items[i], _Block):
+            if isinstance(items[i], Block):
                 items[i] = items[i].dressed(qubit, Operator(node.op).data)
                 return
             break
@@ -259,10 +197,10 @@ def _sweep(previous: list, reach: str, cost: Callable | None = None) -> list:
 
     With ``cost``, two blocks that are not neighbors merge only if that delays no wire.
     """
-    items: list[_Block | DAGOpNode] = []
+    items: list[Block | DAGOpNode] = []
     times = None if cost is None else _Times(cost)
     for item in previous:
-        if isinstance(item, _Block):
+        if isinstance(item, Block):
             _append_block(items, item, reach, times)
         elif isinstance(item.op, Gate) and not item.op.is_parameterized() and len(item.qargs) == 1:
             _append_local(items, item)
@@ -279,11 +217,11 @@ def _merge(dag: DAGCircuit, swaps_only: bool, cost: Callable | None = None) -> D
     With ``cost``, the time of a gate as a function of its Weyl coordinates, no qubit is free
     later than in ``dag`` with its neighbors merged.
     """
-    items: list[_Block | DAGOpNode] = []
+    items: list[Block | DAGOpNode] = []
     for node in dag.topological_op_nodes():
         if isinstance(node.op, Gate) and not node.op.is_parameterized() and len(node.qargs) == 2:
             # Qiskit: the first tensor factor is the second qubit
-            items.append(_Block(node.qargs[::-1], Operator(node.op).data))
+            items.append(Block(node.qargs[::-1], Operator(node.op).data))
         else:
             items.append(node)
 
@@ -295,7 +233,7 @@ def _merge(dag: DAGCircuit, swaps_only: bool, cost: Callable | None = None) -> D
 
     result = dag.copy_empty_like()
     for item in items:
-        if isinstance(item, _Block):
+        if isinstance(item, Block):
             result.apply_operation_back(UnitaryGate(item.matrix), item.qargs[::-1])
         else:
             result.apply_operation_back(item.op, item.qargs, item.cargs)
@@ -326,7 +264,7 @@ class ConsolidateCommuting(TransformationPass):
 
     def __init__(self, cost: Callable | None = None, allow_deeper: bool = False):
         super().__init__()
-        self.cost = None if allow_deeper else cost or _count
+        self.cost = None if allow_deeper else cost or unit_cost
 
     def run(self, dag: DAGCircuit) -> DAGCircuit:
         return _merge(dag, swaps_only=False, cost=self.cost)
@@ -345,7 +283,7 @@ class AbsorbSwaps(TransformationPass):
 
 def _merging_passes(merge: TransformationPass) -> list:
     """A merging pass and the passes that turn its result into canonical and ``u`` gates."""
-    return [merge, CanonicalSynthesis(), *_single_qubit_passes()]
+    return [merge, CanonicalSynthesis(), *single_qubit_passes()]
 
 
 def consolidate_commuting(
@@ -395,7 +333,7 @@ def consolidate_commuting(
     2
     """
     merge = ConsolidateCommuting(cost, allow_deeper)
-    return _run_passes(circuit, passes.Unroll3qOrMore(), *_merging_passes(merge))
+    return run_passes(circuit, passes.Unroll3qOrMore(), *_merging_passes(merge))
 
 
 def absorb_swaps(circuit: QuantumCircuit) -> QuantumCircuit:
@@ -406,4 +344,4 @@ def absorb_swaps(circuit: QuantumCircuit) -> QuantumCircuit:
     :func:`~cartanq.transforms.rebase.rebase_to_canonical` merges, a SWAP and another gate on the
     same pair are merged if all gates between them commute with the latter.
     """
-    return _run_passes(circuit, passes.Unroll3qOrMore(), *_merging_passes(AbsorbSwaps()))
+    return run_passes(circuit, passes.Unroll3qOrMore(), *_merging_passes(AbsorbSwaps()))

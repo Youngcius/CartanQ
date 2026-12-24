@@ -15,39 +15,24 @@ from itertools import combinations
 import numpy as np
 from qiskit import QuantumCircuit
 from qiskit.circuit import Gate
-from qiskit.circuit.library import CXGate, CZGate
 from qiskit.converters import circuit_to_dag
 from qiskit.dagcircuit import DAGCircuit
 from qiskit.quantum_info import Operator
 from qiskit.transpiler import CouplingMap, PassManager, TransformationPass, passes
 from qiskit.transpiler.exceptions import TranspilerError
 
-from ...gates import BGate, SQiSWGate
+from ...gates import CanonicalGate
 from ...linalg import _matrix_key, weyl_coordinates
+from ...synthesis._gate_set import gate_costs
 from ...synthesis.su8syn import synthesize_3q
-from ...synthesis.su8syn._fit import CanonicalModel, gate_model
-from ...utils.circuits import circuit_cost
-from ..rebase.isa import (
-    BSynthesis,
-    CanonicalSynthesis,
-    CXSynthesis,
-    CZSynthesis,
-    GenericTwoQubitSynthesis,
-    SQiSWSynthesis,
-    _block_passes,
-    _connected,
-    _run_passes,
-)
+from ...utils.circuits import circuit_cost, circuit_to_matrix
+from .._common import block_passes, connected, consolidation_passes, run_passes, unit_cost
+from ..rebase.isa import CanonicalSynthesis, GenericTwoQubitSynthesis, own_synthesis
 
 __all__ = ["ResynthesizeBlocks", "resynthesize_blocks"]
 
 #: Infidelity up to which a circuit may replace a block: about 1e-12 in the entries of the matrix.
 _TOL = 1e-24
-
-
-def _count(coordinates: np.ndarray) -> np.ndarray:
-    """The cost of two-qubit gates when each one that is not local counts as one."""
-    return (np.abs(coordinates).max(axis=-1) > 1e-9).astype(float)
 
 
 def _costs_of(gate_set: list[Gate] | None, costs: list[float] | None) -> tuple[Callable, list]:
@@ -56,10 +41,10 @@ def _costs_of(gate_set: list[Gate] | None, costs: list[float] | None) -> tuple[C
     Without a gate set the gates are canonical gates, each at a cost of one.
     """
     if gate_set is None:
-        return _count, [1.0]
-    costs = [1.0] * len(gate_set) if costs is None else [float(cost) for cost in costs]
-    if len(costs) != len(gate_set) or not gate_set or min(costs) <= 0:
-        raise ValueError("gate_set and costs must have the same, nonzero length, and costs > 0")
+        return unit_cost, [1.0]
+    costs = gate_costs(gate_set, costs)
+    if min(costs) <= 0:
+        raise ValueError("costs must be positive")
     known = weyl_coordinates(np.array([Operator(gate).data for gate in gate_set]))
 
     def cost(coordinates: np.ndarray) -> np.ndarray:
@@ -74,27 +59,8 @@ def _two_qubit_synthesis(gate_set: list[Gate] | None, costs: list[float]) -> Tra
     """The pass that rebases two-qubit gates to a gate set: its own synthesis if it has one."""
     if gate_set is None:
         return CanonicalSynthesis()
-    if len(gate_set) == 1:
-        matrix = Operator(gate_set[0]).data
-        own = (
-            (CXGate(), CXSynthesis),
-            (CZGate(), CZSynthesis),
-            (SQiSWGate(), SQiSWSynthesis),
-            (BGate(), BSynthesis),
-        )
-        for gate, synthesis in own:
-            if np.allclose(matrix, Operator(gate).data, rtol=0, atol=1e-12):
-                return synthesis()
-    return GenericTwoQubitSynthesis(gate_set, costs)
-
-
-def _consolidation() -> list:
-    """Passes that leave one gate per run of gates on the same pair of qubits."""
-    return [
-        passes.Unroll3qOrMore(),
-        passes.Collect2qBlocks(),
-        passes.ConsolidateBlocks(force_consolidate=True),
-    ]
+    own = own_synthesis(gate_set[0]) if len(gate_set) == 1 else None
+    return GenericTwoQubitSynthesis(gate_set, costs) if own is None else own
 
 
 class ResynthesizeBlocks(TransformationPass):
@@ -121,8 +87,12 @@ class ResynthesizeBlocks(TransformationPass):
         **options,
     ):
         super().__init__()
-        if gate_set is not None and len(gate_set) == 1 and isinstance(gate_model(gate_set[0]), CanonicalModel):
-            gate_set = None  # a canonical gate with its three parameters free: the default
+        if gate_set is not None:
+            for gate in gate_set:
+                if not isinstance(gate, Gate) or gate.num_qubits != 2:
+                    raise ValueError(f"expected a two-qubit gate, got {gate!r}")
+            if len(gate_set) == 1 and isinstance(gate_set[0], CanonicalGate) and gate_set[0].is_universal:
+                gate_set = None  # a canonical gate with its three parameters free: the default
         if gate_set is not None and any(gate.is_parameterized() for gate in gate_set):
             raise ValueError("of the gates with free parameters, only a canonical gate has a two-qubit rebase")
         self.gate_set = gate_set
@@ -149,7 +119,7 @@ class ResynthesizeBlocks(TransformationPass):
                 part.append(node.op, where)
                 pairs.update(combinations(sorted(where), 2))
             if self.coupling_map is not None:
-                pairs = _connected(self.coupling_map, qubits)
+                pairs = connected(self.coupling_map, qubits)
             found = self._cheaper(part, tuple(sorted(pairs)))
             if found is None:
                 continue
@@ -161,7 +131,7 @@ class ResynthesizeBlocks(TransformationPass):
     def _price(self, circuit: QuantumCircuit) -> tuple[float, float]:
         """What a circuit costs after the two-qubit synthesis, and what the search counts for it."""
         cost = searched = 0.0
-        for instruction in PassManager(_consolidation()).run(circuit).data:
+        for instruction in PassManager(consolidation_passes()).run(circuit).data:
             if len(instruction.qubits) == 2:
                 gates = self.synthesis.synthesize(Operator(instruction.operation).data)
                 cost += circuit_cost(gates, self.cost)[0]
@@ -176,7 +146,7 @@ class ResynthesizeBlocks(TransformationPass):
         most = min(most, self.options.get("max_gates", most))
         if most < 1 or len(pairs) < 2:
             return None
-        unitary = Operator(block).reverse_qargs().data  # the first tensor factor is qubit 0
+        unitary = circuit_to_matrix(block)
         key = (_matrix_key(unitary), pairs, most)
         if key not in self._synthesized:
             options = {**self.options, "max_gates": most}
@@ -257,10 +227,10 @@ def resynthesize_blocks(
     7
     """
     blocks = ResynthesizeBlocks(gate_set, costs, cost=cost, coupling_map=coupling_map, **options)
-    return _run_passes(
+    return run_passes(
         circuit,
-        *_consolidation(),
+        *consolidation_passes(),
         passes.CollectMultiQBlocks(max_block_size=3),
         blocks,
-        *_block_passes(blocks.synthesis),
+        *block_passes(blocks.synthesis),
     )
