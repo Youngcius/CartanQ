@@ -10,7 +10,7 @@ import gates_ref
 from cartanq.gates import BGate, CanonicalGate, SQiSWGate
 from cartanq.linalg import X, Y, Z, random_unitary
 from cartanq.synthesis import SynthesisCost, two_qubit_unitary_to_sqisw_circuit
-from cartanq.utils import circuit_cost, qc2mat, qiskit_to_tket, tket_to_qiskit
+from cartanq.utils import circuit_cost, circuit_to_matrix, qiskit_to_tket, tket_to_qiskit
 
 
 def test_first_tensor_factor_is_qubit_0():
@@ -18,18 +18,18 @@ def test_first_tensor_factor_is_qubit_0():
     qc.x(0)
     qc.y(1)
     qc.z(2)
-    assert np.allclose(qc2mat(qc), np.exp(0.4j) * np.kron(X, np.kron(Y, Z)))
+    assert np.allclose(circuit_to_matrix(qc), np.exp(0.4j) * np.kron(X, np.kron(Y, Z)))
 
 
 def test_control_is_the_first_factor():
     qc = QuantumCircuit(2)
     qc.cx(0, 1)
-    assert np.allclose(qc2mat(qc), gates_ref.CNOT)
+    assert np.allclose(circuit_to_matrix(qc), gates_ref.CNOT)
 
 
 def test_inverts_the_synthesis(rng):
     unitary = random_unitary(4, rng)
-    assert np.allclose(qc2mat(two_qubit_unitary_to_sqisw_circuit(unitary)), unitary, atol=1e-12)
+    assert np.allclose(circuit_to_matrix(two_qubit_unitary_to_sqisw_circuit(unitary)), unitary, atol=1e-12)
 
 
 def test_order_of_gates(rng):
@@ -37,7 +37,7 @@ def test_order_of_gates(rng):
     qc = QuantumCircuit(2)
     for matrix in (u, v):
         qc.append(UnitaryGate(matrix), [1, 0])  # Qiskit: the first factor is the last qubit
-    assert np.allclose(qc2mat(qc), v @ u)
+    assert np.allclose(circuit_to_matrix(qc), v @ u)
 
 
 def test_conversion_to_tket_and_back(rng):
@@ -54,10 +54,10 @@ def test_conversion_to_tket_and_back(rng):
     qc.append(UnitaryGate(random_unitary(4, rng)), [2, 0])  # passed as a matrix
     qc.rccx(3, 1, 0)  # expanded by its definition
     circuit = qiskit_to_tket(qc)
-    assert np.allclose(circuit.get_unitary(), qc2mat(qc), atol=1e-10)
+    assert np.allclose(circuit.get_unitary(), circuit_to_matrix(qc), atol=1e-10)
     assert circuit.n_gates_of_type(pytket.OpType.TK2) == 1
     back = tket_to_qiskit(circuit)
-    assert np.allclose(qc2mat(back), qc2mat(qc), atol=1e-10)
+    assert np.allclose(circuit_to_matrix(back), circuit_to_matrix(qc), atol=1e-10)
     assert back.count_ops()["can"] == 1
 
 

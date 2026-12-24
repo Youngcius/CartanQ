@@ -155,7 +155,7 @@ circuit_cost(circuit, scheme.duration)   # the same with the durations of AshN p
 CX, iSWAP, {CX, iSWAP}, √iSWAP and B are evaluated in closed form, other gate sets with GULPS.
 
 The synthesis functions follow the convention below: the first tensor factor of `U` is qubit 0 of the circuit, so
-`cartanq.utils.qc2mat(circuit)` equals `U`, global phase included. The rebase functions take and return ordinary
+`cartanq.utils.circuit_to_matrix(circuit)` equals `U`, global phase included. The rebase functions take and return ordinary
 Qiskit circuits.
 
 ## Optimization that keeps the qubit pairs
@@ -459,7 +459,7 @@ helpers of `cartanq.linalg` and `cartanq.utils` are in their modules:
 | `cartanq.pulse.solver` | `solve_pulse`, `gate_duration`, `select_subscheme`: lines 3–32 of Algorithm 1 in the canonical frame |
 | `cartanq.pulse.pmw` | `pmw_pulses`: a single-qubit gate as microwave pulses with a phase, with the angles π/2 and π (arXiv:2105.02398) |
 | `cartanq.linalg` | KAK decomposition `canonical_decompose`, `weyl_coordinates`, `mirror_coordinates`; Pauli matrices, `canonical_unitary`; `normalize_hamiltonian` for the normal form of a coupling Hamiltonian, `xy_coupling`, `xx_coupling`, `xxz_coupling`; Haar-random `random_unitary` and `random_special_unitary`, random Hermitian matrices; fidelity helpers |
-| `cartanq.utils.circuits` | `qc2mat`: the matrix of a Qiskit circuit in the qubit order of this package; `circuit_cost`: the cost of a circuit, in total and along its longest path; `qiskit_to_tket`, `tket_to_qiskit` |
+| `cartanq.utils.circuits` | `circuit_to_matrix`: the matrix of a Qiskit circuit in the qubit order of this package; `circuit_cost`: the cost of a circuit, in total and along its longest path; `qiskit_to_tket`, `tket_to_qiskit` |
 | `cartanq.utils.topologies` | `{chain,hhex,square,all2all}_coupling_map(size)`: Qiskit coupling maps of common devices with any number of qubits |
 | `cartanq.gates` | Qiskit gates `CanonicalGate`, `SQiSWGate`, `BGate`. `CanonicalGate(tx, ty, tz)` takes Weyl coordinates in units of π/2; `CanonicalGate.from_weyl(x, y, z)` takes them in radians, like the rest of the package. `AshNGate(pulse)`: the evolution of a device while an `AshNPulse` is on |
 | `cartanq.synthesis` | `two_qubit_unitary_to_{cx,cz,sqisw,b,canonical,zzphase}_circuit`: a 4×4 unitary as a Qiskit circuit over one family of two-qubit gates; `two_qubit_unitary_to_circuit`: over any set of them, with GULPS; `three_qubit_unitary_to_circuit`: an 8×8 unitary over any two-qubit gates, by search and numerical fit; `SynthesisCost`: what a two-qubit gate costs, without the synthesis |

@@ -10,7 +10,7 @@ from qiskit.transpiler import CouplingMap
 from cartanq.gates import CanonicalGate
 from cartanq.transforms.mapping import absorb_swaps
 from cartanq.transforms.rebase import rebase_to_canonical
-from cartanq.utils import qc2mat
+from cartanq.utils import circuit_to_matrix
 
 
 def pairs(circuit):
@@ -23,7 +23,7 @@ def pairs(circuit):
 
 
 def error(circuit, reference):
-    return np.abs(qc2mat(circuit) - qc2mat(reference)).max()
+    return np.abs(circuit_to_matrix(circuit) - circuit_to_matrix(reference)).max()
 
 
 def rotation(circuit, tx, a, b):

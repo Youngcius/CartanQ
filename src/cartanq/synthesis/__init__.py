@@ -6,7 +6,7 @@
 * the other functions construct the circuit of a two-qubit unitary for one family of gates.
 
 The synthesis functions take a 4x4 or 8x8 matrix whose first tensor factor is qubit 0 of the
-returned circuit, i.e. ``cartanq.utils.qc2mat(circuit)`` reproduces the matrix including its
+returned circuit, i.e. ``cartanq.utils.circuit_to_matrix(circuit)`` reproduces the matrix including its
 global phase.
 Qiskit orders the factors the other way round: for the matrix of a Qiskit gate use
 ``circuit.reverse_bits()``. :class:`SynthesisCost` gives the cost of a gate without the synthesis,

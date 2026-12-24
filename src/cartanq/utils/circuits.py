@@ -23,7 +23,7 @@ if TYPE_CHECKING:
     import pytket
     from qiskit import QuantumCircuit
 
-__all__ = ["circuit_cost", "qc2mat", "qiskit_to_tket", "tket_to_qiskit"]
+__all__ = ["circuit_cost", "circuit_to_matrix", "qiskit_to_tket", "tket_to_qiskit"]
 
 # Gates with the same definition on both sides, up to a global phase that the conversions track:
 # TKET name -> (Qiskit name, number of parameters). TKET's parameters are in units of π.
@@ -52,7 +52,7 @@ _SAME_GATES = {
 _TO_TKET = {name: op_type for op_type, (name, _) in _SAME_GATES.items()}
 
 
-def qc2mat(circuit: QuantumCircuit) -> np.ndarray:
+def circuit_to_matrix(circuit: QuantumCircuit) -> np.ndarray:
     """Return the matrix of a circuit in the convention of this package, global phase included.
 
     The first tensor factor is qubit 0 (big-endian), while ``Operator(circuit)`` of Qiskit has it last.

@@ -22,7 +22,7 @@ from cartanq.transforms.rebase import (
     rebase_to_sqisw,
     rebase_to_zzphase,
 )
-from cartanq.utils import circuit_cost, qc2mat
+from cartanq.utils import circuit_cost, circuit_to_matrix
 
 REBASES = {
     "Canonical": rebase_to_canonical,
@@ -43,7 +43,7 @@ def compare_gate_sets(circuit: QuantumCircuit, scheme: cartanq.AshN, draw: bool 
     """Rebase ``circuit`` to every gate set, then print the circuits and a summary table."""
     circuits = {"Original": circuit} | {name: rebase(circuit) for name, rebase in REBASES.items()}
     verify = circuit.num_qubits <= MAX_QUBITS_TO_VERIFY
-    target = qc2mat(circuit) if verify else None
+    target = circuit_to_matrix(circuit) if verify else None
 
     a, b, c = scheme.coefficients
     table = PrettyTable(["gate set", "2q gates", "total (π/g)", "critical path (π/g)", "same unitary"])
@@ -56,7 +56,7 @@ def compare_gate_sets(circuit: QuantumCircuit, scheme: cartanq.AshN, draw: bool 
             rule(f"{name} circuit")
             print(result)
         total, path = (value / np.pi for value in circuit_cost(result, scheme.duration))
-        same = "-" if not verify else "yes" if equal_up_to_global_phase(qc2mat(result), target, atol=1e-8) else "NO"
+        same = "-" if not verify else "yes" if equal_up_to_global_phase(circuit_to_matrix(result), target, atol=1e-8) else "NO"
         table.add_row([name, result.num_nonlocal_gates(), total, path, same])
 
     print()

@@ -51,7 +51,7 @@ def three_qubit_unitary_to_circuit(
     ----------
     unitary:
         An 8x8 unitary matrix whose first tensor factor is qubit 0 of the circuit, so that
-        ``cartanq.utils.qc2mat(circuit)`` is ``unitary``, global phase included.
+        ``cartanq.utils.circuit_to_matrix(circuit)`` is ``unitary``, global phase included.
     gate_set:
         The two-qubit gates available, with or without free parameters. By default a
         ``CanonicalGate`` with three free parameters, i.e. any two-qubit gate; the circuit then

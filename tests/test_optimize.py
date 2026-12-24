@@ -13,7 +13,7 @@ from cartanq.synthesis import SynthesisCost
 from cartanq.transforms.mapping import absorb_swaps
 from cartanq.transforms.optimize import ConsolidateCommuting, OptimizeLocals, consolidate_commuting, optimize_locals
 from cartanq.transforms.rebase import rebase_to_canonical, rebase_to_cx
-from cartanq.utils import qc2mat
+from cartanq.utils import circuit_to_matrix
 
 
 def pairs(circuit):
@@ -26,7 +26,7 @@ def pairs(circuit):
 
 
 def error(circuit, reference):
-    return np.abs(qc2mat(circuit) - qc2mat(reference)).max()
+    return np.abs(circuit_to_matrix(circuit) - circuit_to_matrix(reference)).max()
 
 
 def free_times(circuit):
