@@ -7,7 +7,7 @@ from qiskit.quantum_info import Operator, random_unitary
 from qiskit.synthesis import synth_qft_full
 from qiskit.transpiler import CouplingMap
 
-from cartanq.basics import CanonicalGate
+from cartanq.gates import CanonicalGate
 from cartanq.transforms.mapping import absorb_swaps
 from cartanq.transforms.rebase import rebase_to_canonical
 from cartanq.utils import qc2mat

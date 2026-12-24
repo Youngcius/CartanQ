@@ -11,9 +11,8 @@ import numpy as np
 from qiskit import QuantumCircuit
 from qiskit.circuit.library import RXGate, RZGate
 
-from ...basics.gates import SQiSWGate
-from ...utils.linalg import canonical_unitary
-from ...utils.weyl import canonical_decompose
+from ...gates import SQiSWGate
+from ...linalg import canonical_decompose, canonical_unitary
 from ._layers import Layer, dress, layered_circuit, merge_local
 
 __all__ = ["two_qubit_unitary_to_sqisw_circuit"]

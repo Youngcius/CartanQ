@@ -27,8 +27,7 @@ from enum import Enum
 import numpy as np
 from scipy.optimize import brentq, minimize
 
-from ..utils.linalg import I2, X, Z, canonical_hamiltonian, evolution_operator
-from ..utils.weyl import canonicalize_coordinates, weyl_coordinates
+from ..linalg import I2, X, Z, canonical_hamiltonian, canonicalize_coordinates, evolution_operator, weyl_coordinates
 
 __all__ = [
     "DEFAULT_MAX_DRIVE_ANGLE",

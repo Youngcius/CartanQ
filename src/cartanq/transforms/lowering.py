@@ -2,7 +2,7 @@
 
 Under the coupling of a device, an AshN pulse (arXiv:2511.06746) makes a two-qubit gate up to
 single-qubit gates in the shortest time possible. :class:`AshNLowering` replaces every two-qubit
-gate of a circuit by the evolution of its pulse, an :class:`~cartanq.basics.AshNGate`, between
+gate of a circuit by the evolution of its pulse, an :class:`~cartanq.gates.AshNGate`, between
 these single-qubit gates. :class:`PMWLowering` replaces single-qubit gates by microwave pulses
 with a phase, ``RGate`` s with the angles π/2 and π (:mod:`cartanq.pulse.pmw`), and leaves
 rotations about Z only where they are changes of the frame.
@@ -31,11 +31,11 @@ from qiskit.quantum_info import Operator
 from qiskit.transpiler import TransformationPass, passes
 from qiskit.transpiler.exceptions import TranspilerError
 
-from ..basics.gates import AshNGate
+from ..gates import AshNGate
+from ..linalg import I2, PAULIS, SWAP, Z, _matrix_key
 from ..pulse.ashn import AshN, AshNPulse
 from ..pulse.pmw import _about, _pulses_up_to_rotation, pmw_pulses
 from ..pulse.solver import DEFAULT_MAX_DRIVE_ANGLE
-from ..utils.linalg import I2, PAULIS, SWAP, Z
 from .rebase.isa import _run_passes, _single_qubit_passes
 
 __all__ = ["AshNLowering", "PMWLowering", "lower_to_ashn"]
@@ -50,10 +50,10 @@ def _scheme(coupling) -> AshN:
 class AshNLowering(TransformationPass):
     """Replace two-qubit gates by AshN pulses and the single-qubit gates around them.
 
-    A gate becomes the :class:`~cartanq.basics.AshNGate` of its pulse, with ``unitary`` gates on
+    A gate becomes the :class:`~cartanq.gates.AshNGate` of its pulse, with ``unitary`` gates on
     both qubits before and after it. The pulse is for the gate itself, without gate mirroring,
     which would exchange the two qubits for the rest of the circuit. A gate that is a product of
-    single-qubit gates needs no pulse. Gates that are :class:`~cartanq.basics.AshNGate` s
+    single-qubit gates needs no pulse. Gates that are :class:`~cartanq.gates.AshNGate` s
     already stay.
 
     Parameters
@@ -62,7 +62,7 @@ class AshNLowering(TransformationPass):
         The coupling of the device: an :class:`~cartanq.AshN` scheme, or the coefficients
         ``(a, b, c)`` of ``a XX + b YY + c ZZ``, for all pairs of qubits. The first tensor factor
         of its Hamiltonian is the qubit with the lower index, which is the first qubit of the
-        :class:`~cartanq.basics.AshNGate`. A dictionary gives the coupling of every pair of
+        :class:`~cartanq.gates.AshNGate`. A dictionary gives the coupling of every pair of
         qubits ``(p, q)`` by itself, with ``p`` as the first tensor factor. A matrix has to be
         in an :class:`~cartanq.AshN` scheme, since Qiskit compares the arguments of a pass.
     max_drive_angle:
@@ -114,9 +114,12 @@ class AshNLowering(TransformationPass):
         return dag
 
     def _pulse(self, pair: tuple[int, int], unitary: np.ndarray) -> AshNPulse:
-        """The pulse for a unitary whose first tensor factor is the first qubit of ``pair``."""
+        """The pulse for a unitary whose first tensor factor is the first qubit of ``pair``.
+
+        Unitaries that are equal up to round-off share one pulse.
+        """
         scheme = self._schemes
-        key = unitary.tobytes()
+        key = _matrix_key(unitary)
         if isinstance(scheme, dict):
             if pair not in scheme:
                 raise TranspilerError(f"no coupling is given for the qubits {pair}")
@@ -376,7 +379,7 @@ def _lowering_passes(coupling, max_drive_angle: float) -> list:
 
 
 def lower_to_ashn(
-    qc: QuantumCircuit,
+    circuit: QuantumCircuit,
     coupling,
     *,
     pmw_decompose: bool = True,
@@ -386,7 +389,7 @@ def lower_to_ashn(
 ) -> QuantumCircuit:
     """Replace the gates of a circuit by pulses: AshN pulses and microwave pulses.
 
-    The result has one :class:`~cartanq.basics.AshNGate` per block of gates on two qubits and, for
+    The result has one :class:`~cartanq.gates.AshNGate` per block of gates on two qubits and, for
     the single-qubit gates, ``RGate`` s with the angles π/2 and π: microwave pulses with a phase,
     see :class:`PMWLowering`. Rotations about Z stay only at the end of a qubit and in front of
     measurements, as ``rz`` gates, where they are changes of the frame. The result is the same
@@ -396,7 +399,7 @@ def lower_to_ashn(
 
     Parameters
     ----------
-    qc:
+    circuit:
         The circuit.
     coupling:
         The coupling of the device, see :class:`AshNLowering`; a 4x4 Hermitian matrix as well.
@@ -409,4 +412,4 @@ def lower_to_ashn(
         That of :class:`AshNLowering`.
     """
     single_qubit = [PMWLowering(pi_pulse, virtual_z)] if pmw_decompose else _single_qubit_passes()
-    return _run_passes(qc, *_lowering_passes(coupling, max_drive_angle), *single_qubit)
+    return _run_passes(circuit, *_lowering_passes(coupling, max_drive_angle), *single_qubit)

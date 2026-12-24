@@ -8,7 +8,7 @@ version = "0.1.0"
 description = "CartanQ: Cartan-based toolkit for quantum compilation and pulse control; two-qubit synthesis and rebase over several gate sets, and AshN time-optimal pulses under any coupling Hamiltonian (Algorithm 1 of arXiv:2511.06746)"
 readme = "README.md"
 requires-python = ">=3.10"
-# qiskit: gates and circuits (cartanq.basics, .synthesis, .transforms); the pulse part does not import it
+# qiskit: gates and circuits (cartanq.gates, .synthesis, .transforms); the pulse part does not import it
 dependencies = ["numpy>=1.24", "scipy>=1.11", "qiskit>=2.0"]
 
 [project.optional-dependencies]

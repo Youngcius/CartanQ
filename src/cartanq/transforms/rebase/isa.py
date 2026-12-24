@@ -24,7 +24,8 @@ from qiskit.quantum_info import Operator
 from qiskit.transpiler import CouplingMap, PassManager, Target, TransformationPass, passes
 from qiskit.transpiler.exceptions import TranspilerError
 
-from ...basics.gates import BGate, CanonicalGate, SQiSWGate
+from ...gates import BGate, CanonicalGate, SQiSWGate
+from ...linalg import SWAP, _matrix_key, canonical_decompose, canonicalize_coordinates, u_angles
 from ...synthesis import (
     three_qubit_unitary_to_circuit,
     two_qubit_unitary_to_b_circuit,
@@ -37,8 +38,6 @@ from ...synthesis import (
 )
 from ...synthesis.cost import _target_gates
 from ...synthesis.su4syn.generic import _named
-from ...utils.linalg import SWAP, u_angles
-from ...utils.weyl import canonical_decompose, canonicalize_coordinates
 
 __all__ = [
     "BSynthesis",
@@ -103,7 +102,7 @@ class CanonicalSynthesis(_SynthesisPass):
     def is_native(self, gate):
         if not isinstance(gate, CanonicalGate) or gate.is_parameterized():
             return False
-        radians = np.pi / 2 * np.array(gate.params, dtype=float)
+        radians = gate.weyl_coordinates
         return np.allclose(canonicalize_coordinates(radians), radians, rtol=0, atol=1e-9)
 
 
@@ -204,7 +203,7 @@ class ThreeQubitSynthesis(TransformationPass):
                 qubits = [dag.find_bit(qubit).index for qubit in node.qargs]
                 pairs = _connected(self.coupling_map, qubits)
             unitary = Operator(node.op).reverse_qargs().data  # the first tensor factor is qargs[0]
-            key = ((unitary.round(12) + 0.0).tobytes(), pairs)
+            key = (_matrix_key(unitary), pairs)
             if key not in self._synthesized:
                 circuit = three_qubit_unitary_to_circuit(
                     unitary, self.gate_set, self.costs, coupling_map=pairs, **self.options
@@ -341,19 +340,19 @@ def _append_exchanged(circuit: QuantumCircuit, gate: Gate, qubits: list[int]) ->
     circuit.unitary(kak.a2 @ kak.a1.conj().T, second)
 
 
-def _run_passes(qc: QuantumCircuit, *tasks) -> QuantumCircuit:
+def _run_passes(circuit: QuantumCircuit, *tasks) -> QuantumCircuit:
     """Run passes that leave the qubits in place, and keep the layout of a routed circuit.
 
     ``PassManager.run`` drops the layout, without which ``Operator.from_circuit`` and the like no
     longer know which physical qubit holds which qubit of the original circuit.
     """
-    result = PassManager(list(tasks)).run(qc)
-    result._layout = qc._layout
+    result = PassManager(list(tasks)).run(circuit)
+    result._layout = circuit._layout
     return result
 
 
 class _StableAngles(TransformationPass):
-    """Give every ``u`` gate the angles of :func:`~cartanq.utils.linalg.u_angles`.
+    """Give every ``u`` gate the angles of :func:`~cartanq.linalg.u_angles`.
 
     Qiskit's ``Optimize1qGatesDecomposition`` leaves to round-off what a gate does not determine
     and keeps gates that are the identity up to round-off, so that circuits that differ by
@@ -389,42 +388,42 @@ def _block_passes(synthesis: TransformationPass) -> list:
     ]
 
 
-def _rebase(qc: QuantumCircuit, synthesis: TransformationPass) -> QuantumCircuit:
-    return _run_passes(qc, *_block_passes(synthesis))
+def _rebase(circuit: QuantumCircuit, synthesis: TransformationPass) -> QuantumCircuit:
+    return _run_passes(circuit, *_block_passes(synthesis))
 
 
-def rebase_to_canonical(qc: QuantumCircuit) -> QuantumCircuit:
+def rebase_to_canonical(circuit: QuantumCircuit) -> QuantumCircuit:
     """Rebase a circuit to canonical gates in the Weyl chamber and ``u`` gates."""
-    return _rebase(qc, CanonicalSynthesis())
+    return _rebase(circuit, CanonicalSynthesis())
 
 
-def rebase_to_cx(qc: QuantumCircuit) -> QuantumCircuit:
+def rebase_to_cx(circuit: QuantumCircuit) -> QuantumCircuit:
     """Rebase a circuit to CX and ``u`` gates."""
-    return _rebase(qc, CXSynthesis())
+    return _rebase(circuit, CXSynthesis())
 
 
-def rebase_to_cz(qc: QuantumCircuit) -> QuantumCircuit:
+def rebase_to_cz(circuit: QuantumCircuit) -> QuantumCircuit:
     """Rebase a circuit to CZ and ``u`` gates."""
-    return _rebase(qc, CZSynthesis())
+    return _rebase(circuit, CZSynthesis())
 
 
-def rebase_to_sqisw(qc: QuantumCircuit) -> QuantumCircuit:
+def rebase_to_sqisw(circuit: QuantumCircuit) -> QuantumCircuit:
     """Rebase a circuit to √iSWAP and ``u`` gates."""
-    return _rebase(qc, SQiSWSynthesis())
+    return _rebase(circuit, SQiSWSynthesis())
 
 
-def rebase_to_b(qc: QuantumCircuit) -> QuantumCircuit:
+def rebase_to_b(circuit: QuantumCircuit) -> QuantumCircuit:
     """Rebase a circuit to B and ``u`` gates."""
-    return _rebase(qc, BSynthesis())
+    return _rebase(circuit, BSynthesis())
 
 
-def rebase_to_zzphase(qc: QuantumCircuit) -> QuantumCircuit:
+def rebase_to_zzphase(circuit: QuantumCircuit) -> QuantumCircuit:
     """Rebase a circuit to RZZ(π/6), RZZ(π/4), RZZ(π/2) and ``u`` gates."""
-    return _rebase(qc, ZZPhaseSynthesis())
+    return _rebase(circuit, ZZPhaseSynthesis())
 
 
 def rebase_to_custom(
-    qc: QuantumCircuit,
+    circuit: QuantumCircuit,
     gate_set: list[Gate],
     costs: list[float],
     names: list[str] | None = None,
@@ -433,10 +432,10 @@ def rebase_to_custom(
 
     Needs the optional package gulps.
     """
-    return _rebase(qc, TwoQubitSynthesis(gate_set, costs, names))
+    return _rebase(circuit, TwoQubitSynthesis(gate_set, costs, names))
 
 
-def rebase_to_target(qc: QuantumCircuit, target: Target) -> QuantumCircuit:
+def rebase_to_target(circuit: QuantumCircuit, target: Target) -> QuantumCircuit:
     """Rebase a circuit to the gates that a Qiskit ``Target`` has on each pair of qubits.
 
     The circuit has to be on the qubits of the device, like the result of
@@ -455,19 +454,19 @@ def rebase_to_target(qc: QuantumCircuit, target: Target) -> QuantumCircuit:
     Canonical gates and pairs that have CX, CZ, √iSWAP or B alone are synthesized as in the other
     functions of this module. Every other set of gates needs the optional package gulps.
     """
-    result = _rebase(qc, TargetSynthesis(target))
+    result = _rebase(circuit, TargetSynthesis(target))
     try:  # Qiskit's pass fails on a qubit for which the target lists no operations
-        for qubit in range(qc.num_qubits):
+        for qubit in range(circuit.num_qubits):
             target.operation_names_for_qargs((qubit,))
     except KeyError:
         return result
     return _run_passes(result, passes.Optimize1qGatesDecomposition(target=target))
 
 
-def normalize_canonical(qc: QuantumCircuit) -> QuantumCircuit:
+def normalize_canonical(circuit: QuantumCircuit) -> QuantumCircuit:
     """Move the parameters of all canonical gates into the Weyl chamber.
 
     Unlike :func:`rebase_to_canonical` this does not merge gates: every two-qubit gate becomes one
     canonical gate with ``0.5 >= tx >= ty >= |tz|`` (and ``tz >= 0`` if ``tx = 0.5``).
     """
-    return _run_passes(qc, CanonicalSynthesis(), *_single_qubit_passes())
+    return _run_passes(circuit, CanonicalSynthesis(), *_single_qubit_passes())

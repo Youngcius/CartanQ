@@ -1,15 +1,10 @@
-"""Shared building blocks: linear algebra with the normal form of Hamiltonians, Weyl-chamber (KAK)
-tools, helpers for circuits and coupling maps of common topologies."""
+"""Helpers for circuits and coupling maps of common topologies."""
 
-from . import circuit, linalg, topology, weyl
-from .circuit import *
-from .linalg import *
-from .topology import *
-from .weyl import *
+from . import circuits, topologies
+from .circuits import *
+from .topologies import *
 
 __all__ = [
-    *circuit.__all__,
-    *linalg.__all__,
-    *topology.__all__,
-    *weyl.__all__,
+    *circuits.__all__,
+    *topologies.__all__,
 ]

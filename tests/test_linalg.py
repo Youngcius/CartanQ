@@ -4,12 +4,13 @@ from scipy.linalg import det, expm
 
 import cartanq
 import gates_ref
-from cartanq.utils.linalg import (
+from cartanq.linalg import (
     PAULIS,
     SWAP,
     XX,
     YY,
     ZZ,
+    _matrix_key,
     kron_factor,
     local_hamiltonian,
     random_special_unitary,
@@ -39,18 +40,18 @@ def test_canonical_unitary_special_values():
 
 def test_evolution_operator_matches_expm(rng):
     for _ in range(10):
-        h = cartanq.utils.random_hermitian(4, rng)
+        h = cartanq.linalg.random_hermitian(4, rng)
         t = rng.uniform(0, 3)
-        u = cartanq.utils.evolution_operator(h, t)
+        u = cartanq.linalg.evolution_operator(h, t)
         assert np.allclose(u, expm(-1j * t * h), atol=1e-12)
         assert np.allclose(u.conj().T @ u, np.eye(4), atol=1e-13)
 
 
 def test_random_hermitian_is_hermitian_and_reproducible(rng):
-    h = cartanq.utils.random_hermitian(4, rng)
+    h = cartanq.linalg.random_hermitian(4, rng)
     assert np.allclose(h, h.conj().T)
     # Seeding with an integer is reproducible.
-    assert np.allclose(cartanq.utils.random_hermitian(4, 7), cartanq.utils.random_hermitian(4, 7))
+    assert np.allclose(cartanq.linalg.random_hermitian(4, 7), cartanq.linalg.random_hermitian(4, 7))
 
 
 @pytest.mark.parametrize("dim", [1, 2, 4, 8])
@@ -67,8 +68,8 @@ def test_random_unitaries_are_unitary_and_reproducible(dim):
 
     special = random_special_unitary(dim, 3)
     assert np.isclose(det(special), 1, rtol=0, atol=1e-12)
-    assert cartanq.utils.equal_up_to_global_phase(special, u)
-    assert cartanq.utils.random_unitary is random_unitary
+    assert cartanq.linalg.equal_up_to_global_phase(special, u)
+    assert cartanq.linalg.random_unitary is random_unitary
 
 
 @pytest.mark.parametrize("sample", [random_unitary, random_special_unitary])
@@ -87,12 +88,12 @@ def test_random_unitaries_follow_the_haar_measure(sample):
 def test_infidelity_and_phase_insensitive_comparison(rng):
     u = random_unitary(4, rng)
     v = random_unitary(4, rng)
-    assert cartanq.utils.infidelity(u, u) == pytest.approx(0.0, abs=1e-14)
-    assert all(cartanq.utils.infidelity(w, w) >= 0.0 for w in (random_unitary(4, rng) for _ in range(50)))
-    assert cartanq.utils.infidelity(u, np.exp(0.7j) * u) == pytest.approx(0.0, abs=1e-14)
-    assert cartanq.utils.infidelity(u, v) > 1e-3
-    assert cartanq.utils.equal_up_to_global_phase(u, np.exp(-2.1j) * u)
-    assert not cartanq.utils.equal_up_to_global_phase(u, v)
+    assert cartanq.linalg.infidelity(u, u) == pytest.approx(0.0, abs=1e-14)
+    assert all(cartanq.linalg.infidelity(w, w) >= 0.0 for w in (random_unitary(4, rng) for _ in range(50)))
+    assert cartanq.linalg.infidelity(u, np.exp(0.7j) * u) == pytest.approx(0.0, abs=1e-14)
+    assert cartanq.linalg.infidelity(u, v) > 1e-3
+    assert cartanq.linalg.equal_up_to_global_phase(u, np.exp(-2.1j) * u)
+    assert not cartanq.linalg.equal_up_to_global_phase(u, v)
 
 
 def test_kron_factor_round_trip(rng):
@@ -191,3 +192,12 @@ def test_u_angles_are_stable_against_round_off(rng):
         for _ in range(10):
             # Qiskit's comparison of gate parameters: relative, hence exact at zero
             assert np.allclose(u_angles(round_off(matrix, rng))[:3], expected, rtol=1e-10, atol=2e-16)
+
+
+def test_key_of_a_matrix_does_not_depend_on_round_off(rng):
+    for matrix in (gates_ref.CNOT, gates_ref.SQISW, cartanq.canonical_unitary(0.3, 0.2, 0.1), random_unitary(4, rng)):
+        key = _matrix_key(matrix)
+        assert _matrix_key(round_off(np.asarray(matrix, dtype=complex), rng)) == key
+        assert _matrix_key(-1.0 * (-1.0 * matrix)) == key  # zeros of either sign
+        assert _matrix_key(matrix + 1e-9) != key
+    assert _matrix_key(-0.0 * np.eye(2)) == _matrix_key(np.zeros((2, 2)))

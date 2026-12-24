@@ -7,7 +7,7 @@ from qiskit.circuit import Gate
 from qiskit.quantum_info import Operator
 from qiskit.transpiler import Target
 
-from ..utils.weyl import _as_coordinates, canonicalize_coordinates, weyl_coordinates
+from ..linalg import _as_coordinates, canonicalize_coordinates, weyl_coordinates
 from .su4syn.generic import _gulps_decomposer
 
 __all__ = ["SynthesisCost"]

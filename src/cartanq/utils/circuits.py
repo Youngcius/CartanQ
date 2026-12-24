@@ -1,7 +1,7 @@
 """Helpers for circuits: the matrix and the cost of a Qiskit circuit, and conversions between Qiskit
 and TKET.
 
-TKET's TK2 gate is our :class:`~cartanq.basics.CanonicalGate`, with the same parameters. The
+TKET's TK2 gate is our :class:`~cartanq.gates.CanonicalGate`, with the same parameters. The
 conversions keep it as such, which a detour through OpenQASM would not do. They need the optional
 package pytket: ``pip install 'cartanq[tket]'``.
 
@@ -17,7 +17,7 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 
-from .weyl import weyl_coordinates
+from ..linalg import weyl_coordinates
 
 if TYPE_CHECKING:
     import pytket
@@ -52,15 +52,15 @@ _SAME_GATES = {
 _TO_TKET = {name: op_type for op_type, (name, _) in _SAME_GATES.items()}
 
 
-def qc2mat(qc: QuantumCircuit) -> np.ndarray:
+def qc2mat(circuit: QuantumCircuit) -> np.ndarray:
     """Return the matrix of a circuit in the convention of this package, global phase included.
 
-    The first tensor factor is qubit 0 (big-endian), while ``Operator(qc)`` of Qiskit has it last.
+    The first tensor factor is qubit 0 (big-endian), while ``Operator(circuit)`` of Qiskit has it last.
     The circuit must not contain measurements or resets.
     """
     from qiskit.quantum_info import Operator
 
-    return Operator(qc).reverse_qargs().to_matrix()
+    return Operator(circuit).reverse_qargs().to_matrix()
 
 
 def circuit_cost(circuit: QuantumCircuit, cost: Callable, absorb_swaps: bool = False) -> tuple[float, float]:
@@ -116,52 +116,52 @@ def circuit_cost(circuit: QuantumCircuit, cost: Callable, absorb_swaps: bool = F
     return float(costs.sum()), float(free.max())
 
 
-def qiskit_to_tket(qc: QuantumCircuit) -> pytket.Circuit:
-    """Convert a Qiskit circuit; qubit ``i`` of ``qc.qubits`` becomes ``q[i]``.
+def qiskit_to_tket(circuit: QuantumCircuit) -> pytket.Circuit:
+    """Convert a Qiskit circuit; qubit ``i`` of ``circuit.qubits`` becomes ``q[i]``.
 
     Canonical gates become TK2 gates. One- and two-qubit gates unknown to TKET are passed as
     matrices and larger ones are expanded by their definition.
     """
     from pytket import Circuit
 
-    circuit = Circuit(qc.num_qubits, qc.num_clbits)
-    _append_to_tket(circuit, qc, range(qc.num_qubits), range(qc.num_clbits))
-    return circuit
+    tket_circuit = Circuit(circuit.num_qubits, circuit.num_clbits)
+    _append_to_tket(tket_circuit, circuit, range(circuit.num_qubits), range(circuit.num_clbits))
+    return tket_circuit
 
 
-def _append_to_tket(circuit, qc: QuantumCircuit, qubit_map, clbit_map) -> None:
-    """Append ``qc`` to a TKET circuit, on the qubits and bits that the maps give for its own."""
+def _append_to_tket(tket_circuit, circuit: QuantumCircuit, qubit_map, clbit_map) -> None:
+    """Append ``circuit`` to ``tket_circuit``, on the qubits and bits that the maps give for its own."""
     from pytket.circuit import OpType, Unitary1qBox, Unitary2qBox
     from qiskit.circuit import Barrier, Gate, Measure, Reset
 
-    from ..basics.gates import CanonicalGate
+    from ..gates import CanonicalGate
 
-    circuit.add_phase(float(qc.global_phase) / pi)
-    for instruction in qc.data:
+    tket_circuit.add_phase(float(circuit.global_phase) / pi)
+    for instruction in circuit.data:
         op = instruction.operation
-        qubits = [qubit_map[qc.find_bit(q).index] for q in instruction.qubits]
-        clbits = [clbit_map[qc.find_bit(c).index] for c in instruction.clbits]
+        qubits = [qubit_map[circuit.find_bit(q).index] for q in instruction.qubits]
+        clbits = [clbit_map[circuit.find_bit(c).index] for c in instruction.clbits]
         if isinstance(op, Barrier):
-            circuit.add_barrier(qubits)
+            tket_circuit.add_barrier(qubits)
         elif isinstance(op, Measure):
-            circuit.Measure(*qubits, *clbits)
+            tket_circuit.Measure(*qubits, *clbits)
         elif isinstance(op, Reset):
-            circuit.Reset(*qubits)
+            tket_circuit.Reset(*qubits)
         elif not isinstance(op, Gate):
             raise ValueError(f"cannot convert instruction '{op.name}' to TKET")
         elif op.is_parameterized():
             raise ValueError(f"cannot convert gate '{op.name}' with unbound parameters to TKET")
         elif isinstance(op, CanonicalGate):
-            circuit.TK2(*map(float, op.params), *qubits)
+            tket_circuit.TK2(*map(float, op.params), *qubits)
         elif op.name in _TO_TKET:
             parameters = [float(p) / pi for p in op.params]
-            circuit.add_gate(getattr(OpType, _TO_TKET[op.name]), parameters, qubits)
+            tket_circuit.add_gate(getattr(OpType, _TO_TKET[op.name]), parameters, qubits)
         elif op.num_qubits == 1:
-            circuit.add_unitary1qbox(Unitary1qBox(op.to_matrix()), *qubits)
+            tket_circuit.add_unitary1qbox(Unitary1qBox(op.to_matrix()), *qubits)
         elif op.num_qubits == 2:  # TKET: the first tensor factor is the first qubit
-            circuit.add_unitary2qbox(Unitary2qBox(op.to_matrix()), *qubits[::-1])
+            tket_circuit.add_unitary2qbox(Unitary2qBox(op.to_matrix()), *qubits[::-1])
         elif op.definition is not None:
-            _append_to_tket(circuit, op.definition, qubits, clbits)
+            _append_to_tket(tket_circuit, op.definition, qubits, clbits)
         else:
             raise ValueError(f"cannot convert gate '{op.name}' to TKET")
 
@@ -175,7 +175,7 @@ def tket_to_qiskit(circuit: pytket.Circuit) -> QuantumCircuit:
     from qiskit import QuantumCircuit
     from qiskit.circuit.library import UnitaryGate
 
-    from ..basics.gates import CanonicalGate, SQiSWGate
+    from ..gates import CanonicalGate, SQiSWGate
 
     circuit = circuit.copy()
     circuit.replace_implicit_wire_swaps()

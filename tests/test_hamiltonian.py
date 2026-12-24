@@ -3,12 +3,12 @@ import pytest
 from scipy.linalg import det
 
 import cartanq
-from cartanq.utils.linalg import PAULIS, XX, YY, ZZ, local_hamiltonian, random_unitary
+from cartanq.linalg import PAULIS, XX, YY, ZZ, local_hamiltonian, random_unitary
 
 
 def test_normal_form_reconstructs_random_hamiltonians(rng):
     for _ in range(300):
-        h = cartanq.utils.random_hermitian(4, rng) * rng.uniform(0.1, 5)
+        h = cartanq.linalg.random_hermitian(4, rng) * rng.uniform(0.1, 5)
         nf = cartanq.normalize_hamiltonian(h)
         assert np.allclose(nf.hamiltonian(), h, atol=1e-12)
         assert nf.a >= nf.b >= abs(nf.c)

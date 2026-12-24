@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import numpy as np
 
-from cartanq.utils.linalg import SWAP, canonical_unitary
+from cartanq.linalg import SWAP, canonical_unitary
 
 __all__ = [
     "B",

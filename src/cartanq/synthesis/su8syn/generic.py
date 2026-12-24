@@ -18,7 +18,7 @@ from qiskit import QuantumCircuit
 from qiskit.circuit import Gate, Parameter
 from qiskit.transpiler import CouplingMap
 
-from ...basics.gates import CanonicalGate
+from ...gates import CanonicalGate
 from ._fit import Ansatz, fit, gate_model, to_circuit
 
 __all__ = ["three_qubit_unitary_to_circuit"]

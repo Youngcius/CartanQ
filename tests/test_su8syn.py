@@ -7,7 +7,7 @@ from qiskit.quantum_info import Operator, random_unitary
 from qiskit.transpiler import CouplingMap, PassManager
 
 import cartanq
-from cartanq.basics import CanonicalGate
+from cartanq.gates import CanonicalGate
 from cartanq.synthesis import three_qubit_unitary_to_circuit
 from cartanq.synthesis.su8syn._fit import (
     Ansatz,
@@ -104,7 +104,7 @@ def test_template_of_pairs():
         three_qubit_unitary_to_circuit(TOFFOLI, template=[*CYCLE, (0, 1)], starts=3)
     best = three_qubit_unitary_to_circuit(TOFFOLI, template=[*CYCLE, (0, 1)], starts=3, tol=None)
     assert pairs(best) == [*CYCLE, (0, 1)]
-    assert 0.05 < cartanq.utils.infidelity(qc2mat(best), TOFFOLI) < 0.2
+    assert 0.05 < cartanq.linalg.infidelity(qc2mat(best), TOFFOLI) < 0.2
     with pytest.raises(ValueError, match="pass a circuit"):
         three_qubit_unitary_to_circuit(TOFFOLI, [CXGate(), RZZGate(1.0)], template=CYCLE)
 

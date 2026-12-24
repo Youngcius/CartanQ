@@ -18,7 +18,7 @@ from qiskit.synthesis import synth_qft_full
 from qiskit.transpiler import CouplingMap, InstructionProperties, PassManager, Target, passes
 from qiskit.transpiler.exceptions import TranspilerError
 
-from cartanq.basics import BGate, CanonicalGate, SQiSWGate
+from cartanq.gates import BGate, CanonicalGate, SQiSWGate
 from cartanq.synthesis import SynthesisCost
 from cartanq.transforms import rebase
 from cartanq.transforms.mapping import map_to_target
@@ -36,12 +36,12 @@ REBASES = {
     "b": (rebase.rebase_to_b, {"u", "b"}),
     "zzphase": (rebase.rebase_to_zzphase, {"u", "rzz"}),
     "custom": (
-        lambda qc: rebase.rebase_to_custom(qc, [iSwapGate().power(0.5), iSwapGate()], [0.75, 1.5]),
+        lambda circuit: rebase.rebase_to_custom(circuit, [iSwapGate().power(0.5), iSwapGate()], [0.75, 1.5]),
         {"u", "xx_plus_yy", "iswap"},
     ),
-    "target": (lambda qc: rebase.rebase_to_target(qc, ANYWHERE), {"u", "sqisw"}),
+    "target": (lambda circuit: rebase.rebase_to_target(circuit, ANYWHERE), {"u", "sqisw"}),
     # logical_optimize may leave SWAP gates at the end, see test_logical_optimize_exchanges_qubits_only_if_allowed
-    "tk2": (lambda qc: logical_optimize(qc, synthesize_tk2=True), {"u", "can", "swap"}),
+    "tk2": (lambda circuit: logical_optimize(circuit, synthesize_tk2=True), {"u", "can", "swap"}),
     "optimize": (logical_optimize, {"u", "cx", "swap"}),
 }
 

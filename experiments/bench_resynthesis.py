@@ -10,13 +10,13 @@ method             {Can, U}                                               {CX, U
 =================  =====================================================  ================================
 input              ``rebase_to_canonical`` alone                          the circuit as it is read
 resynth            ``resynthesize_blocks`` of the circuit as it is read   the same with ``[CXGate()]``
-merge + resynth    ``resynthesize_blocks`` of the merged circuit          the same with ``[CXGate()]``
+commute + resynth  ``resynthesize_blocks`` of the merged circuit          the same with ``[CXGate()]``
 BQSKit             ``bqskit.compile`` with a canonical gate and U3 gates  ``bqskit.compile``
 =================  =====================================================  ================================
 
-"merge + resynth" takes ``rebase_to_canonical`` and ``merge_commuting`` first, as the row of CartanQ in
-``bench_optimization.py`` does, and then resynthesizes the merged circuit. As there, ``merge_commuting`` is given the
-number of CX gates that a gate takes for {CX, U}. The merged circuit that ``resynthesize_blocks`` gets has canonical
+"commute + resynth" takes ``rebase_to_canonical`` and ``consolidate_commuting`` first, as the row of CartanQ in
+``bench_optimization.py`` does, and then resynthesizes the merged circuit. As there, ``consolidate_commuting`` is given
+the number of CX gates that a gate takes for {CX, U}. The merged circuit that ``resynthesize_blocks`` gets has canonical
 gates for both instruction sets: for {CX, U} it is the one in front of ``rebase_to_cx``.
 
 BQSKit runs with ``optimization_level=2`` and ``max_synthesis_size=3`` on a device with every pair of qubits
@@ -70,20 +70,20 @@ from qiskit.circuit.library import CXGate
 from qiskit.quantum_info import Statevector, random_statevector
 from tqdm import tqdm
 
-from cartanq.transforms.optimize import merge_commuting, resynthesize_blocks
+from cartanq.transforms.optimize import consolidate_commuting, resynthesize_blocks
 from cartanq.transforms.rebase import rebase_to_canonical, rebase_to_cx
 
 #: The methods and their names in the tables. ``input`` is the baseline of each instruction set.
 METHODS = {
     "input": "input",
     "resynth": "resynth",
-    "merge+resynth": "merge + resynth",
+    "commute+resynth": "commute + resynth",
     "bqskit": "BQSKit",
 }
 FIELDS = ["circuit", "qubits", "method", "isa", "count", "depth", "error", "seconds"]
 #: The gate set of ``resynthesize_blocks`` for each instruction set; canonical gates are its default.
 GATE_SETS = {"can": None, "cx": [CXGate()]}
-#: The time of a gate for ``merge_commuting``: one unit by default, the number of its CX gates for {CX, U}.
+#: The time of a gate for ``consolidate_commuting``: one unit by default, the number of its CX gates for {CX, U}.
 MERGE_COSTS = {"can": None, "cx": CX_COST}
 REBASE = {"can": rebase_to_canonical, "cx": rebase_to_cx}
 
@@ -94,8 +94,8 @@ def optimize(circuit: QuantumCircuit, method: str, isa: str) -> QuantumCircuit:
         return rebase_to_canonical(circuit) if isa == "can" else circuit
     if method == "resynth":
         return resynthesize_blocks(circuit, GATE_SETS[isa])
-    merged = merge_commuting(rebase_to_canonical(circuit), MERGE_COSTS[isa])
-    if method == "merge+resynth":
+    merged = consolidate_commuting(rebase_to_canonical(circuit), MERGE_COSTS[isa])
+    if method == "commute+resynth":
         return resynthesize_blocks(merged, GATE_SETS[isa])
     raise ValueError(f"unknown method '{method}'")
 

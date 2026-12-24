@@ -22,7 +22,7 @@ import math
 import numpy as np
 from scipy.optimize import brentq
 
-from ..utils.linalg import I2, _stable_angle, to_su2, u_angles
+from ..linalg import I2, _stable_angle, to_su2, u_angles
 
 __all__ = ["pmw_pulses"]
 

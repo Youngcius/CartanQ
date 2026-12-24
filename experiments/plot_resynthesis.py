@@ -6,8 +6,8 @@ gates (Depth2Q) below. A bar is the reduction against the input of its instructi
 group is the geometric mean over the circuits; how to read them is described there.
 
 The two bars compare the systems as a whole: BQSKit with its workflow of ``optimization_level=2``, and CartanQ with
-``resynthesize_blocks`` behind ``merge_commuting`` ("merge + resynth" in the CSV file). ``resynthesize_blocks`` alone
-is in the tables of ``bench_resynthesis.py`` and not in the figure.
+``resynthesize_blocks`` behind ``consolidate_commuting`` (``commute+resynth`` in the CSV file). ``resynthesize_blocks``
+alone is in the tables of ``bench_resynthesis.py`` and not in the figure.
 
     python experiments/plot_resynthesis.py           # experiments/figures/resynthesis.pdf
     python experiments/plot_resynthesis.py -i other.csv -o somewhere
@@ -31,13 +31,13 @@ HERE = Path(__file__).parent
 #: blue is CartanQ, as in the other figure.
 METHODS = {
     "bqskit": "BQSKit",
-    "merge+resynth": "CartanQ",
+    "commute+resynth": "CartanQ",
 }
 COLORS = {
     "bqskit": "#8E8E8E",
-    "merge+resynth": "#1B5AA6",
+    "commute+resynth": "#1B5AA6",
 }
-BOLD = {"merge+resynth"}  # the method with CartanQ
+BOLD = {"commute+resynth"}  # the method with CartanQ
 
 
 def draw(circuits: list[str], reductions: dict[tuple[str, str, str], list[float]]) -> Figure:

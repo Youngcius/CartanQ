@@ -20,7 +20,7 @@ def test_import_does_not_load_qiskit():
 @pytest.mark.parametrize(
     "name",
     [
-        "basics.CanonicalGate",
+        "gates.CanonicalGate",
         "synthesis.two_qubit_unitary_to_b_circuit",
         "transforms.rebase.rebase_to_sqisw",
     ],
@@ -38,15 +38,15 @@ def test_top_level_has_what_all_parts_share():
     assert set(dir(cartanq)) == {*cartanq.__all__, "__version__"}
     assert cartanq.pulse.AshN is cartanq.AshN
     assert cartanq.pulse.pmw_pulses is cartanq.pmw_pulses
-    assert cartanq.utils.weyl_coordinates is cartanq.weyl_coordinates
+    assert cartanq.linalg.weyl_coordinates is cartanq.weyl_coordinates
 
 
-def test_top_level_has_the_gates_of_basics():
+def test_top_level_has_the_gates():
     run(
         "import sys; from cartanq import AshNGate, BGate, CanonicalGate, SQiSWGate; import cartanq; "
         "assert 'qiskit' in sys.modules and cartanq.CanonicalGate is CanonicalGate; "
         "assert (AshNGate, BGate, CanonicalGate, SQiSWGate) == tuple("
-        "getattr(cartanq.basics, name) for name in cartanq.basics.__all__)"
+        "getattr(cartanq.gates, name) for name in cartanq.gates.__all__)"
     )
     run("import cartanq; assert cartanq.CanonicalGate(0.5, 0, 0).num_qubits == 2")
 
@@ -62,16 +62,16 @@ def test_top_level_has_the_functions_of_synthesis_and_transforms():
                 assert getattr(cartanq, name) is value, name
                 assert name in cartanq.__all__, name
     # The passes behind the functions are in their subpackages only.
-    for name in ("MergeLocals", "CanopusMapping", "CXSynthesis", "ThreeQubitSynthesis", "AshNLowering"):
+    for name in ("OptimizeLocals", "CanopusMapping", "CXSynthesis", "ThreeQubitSynthesis", "AshNLowering"):
         assert not hasattr(cartanq, name), name
 
 
 def test_top_level_functions_are_loaded_on_first_use():
     run(
         "import sys, cartanq; assert 'qiskit' not in sys.modules; "
-        "from cartanq import merge_locals, rebase_to_canonical, two_qubit_unitary_to_cx_circuit; "
+        "from cartanq import optimize_locals, rebase_to_canonical, two_qubit_unitary_to_cx_circuit; "
         "assert 'qiskit' in sys.modules and 'pytket' not in sys.modules; "
-        "assert merge_locals is cartanq.transforms.optimize.merge_locals; "
+        "assert optimize_locals is cartanq.transforms.optimize.optimize_locals; "
         "assert cartanq.map_to_target is cartanq.transforms.mapping.map_to_target"
     )
 
@@ -81,6 +81,6 @@ def test_star_import_has_the_subpackages():
 
 
 def test_attributes():
-    assert {"basics", "pulse", "synthesis", "transforms", "utils"} <= set(dir(cartanq))
+    assert {"gates", "linalg", "pulse", "synthesis", "transforms", "utils"} <= set(dir(cartanq))
     with pytest.raises(AttributeError, match="no attribute 'nonsense'"):
         cartanq.nonsense  # noqa: B018

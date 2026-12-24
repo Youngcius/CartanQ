@@ -176,7 +176,7 @@ def draw_reductions(ax, circuits: list[str], overheads: Overheads, summary: Summ
     ax.set_xlim(-0.5, max(where.values()) + 0.5)
     ax.set_ylim(rows[-1] + 0.5, -0.5)
     names = [ISAS[isa] for _, isa in where]
-    ax.set_xticks(list(where.values()), names, rotation=45, ha="right", rotation_mode="anchor")
+    ax.set_xticks(list(where.values()), names, rotation=60, ha="right", rotation_mode="anchor")
     ax.set_yticks(rows, [*circuits, "Avg."])
     ax.get_yticklabels()[-1].set_fontweight("bold")
     ax.tick_params(length=0, pad=2)

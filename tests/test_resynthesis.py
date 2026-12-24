@@ -9,7 +9,7 @@ from qiskit.quantum_info import Operator, random_unitary
 from qiskit.transpiler import CouplingMap, PassManager, passes
 from qiskit.transpiler.exceptions import TranspilerError
 
-from cartanq.basics import BGate, CanonicalGate, SQiSWGate
+from cartanq.gates import BGate, CanonicalGate, SQiSWGate
 from cartanq.transforms.optimize import ResynthesizeBlocks, resynthesize_blocks
 from cartanq.transforms.rebase import (
     BSynthesis,

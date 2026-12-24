@@ -20,10 +20,10 @@ from qiskit.dagcircuit import DAGCircuit
 from qiskit.quantum_info import Operator
 from qiskit.transpiler import TransformationPass
 
-from ...utils.linalg import I2
+from ...linalg import I2
 from ..rebase.isa import _run_passes, _single_qubit_passes
 
-__all__ = ["MergeLocals", "merge_locals"]
+__all__ = ["OptimizeLocals", "optimize_locals"]
 
 _ATOL = 1e-12
 
@@ -94,7 +94,7 @@ class _Sites:
                     self.gates[i] = gate
 
 
-class MergeLocals(TransformationPass):
+class OptimizeLocals(TransformationPass):
     """Move single-qubit gates through two-qubit gates to where they merge or vanish.
 
     The single-qubit gates on both qubits in front of a two-qubit gate ``G``, or those on one of
@@ -156,13 +156,13 @@ class MergeLocals(TransformationPass):
         return result
 
 
-def merge_locals(qc: QuantumCircuit) -> QuantumCircuit:
+def optimize_locals(circuit: QuantumCircuit) -> QuantumCircuit:
     """Reduce the single-qubit gates of a circuit by moving them through its two-qubit gates.
 
     The result has the same two-qubit gates on the same qubits, ``u`` gates for the single-qubit
-    gates, and is the same unitary, global phase included; see :class:`MergeLocals`. The gain is
-    largest behind :func:`merge_commuting` or
+    gates, and is the same unitary, global phase included; see :class:`OptimizeLocals`. The gain is
+    largest behind :func:`consolidate_commuting` or
     :func:`~cartanq.transforms.rebase.rebase_to_canonical`, whose single-qubit gates around a
     canonical gate are one choice out of many.
     """
-    return _run_passes(qc, MergeLocals(), *_single_qubit_passes())
+    return _run_passes(circuit, OptimizeLocals(), *_single_qubit_passes())

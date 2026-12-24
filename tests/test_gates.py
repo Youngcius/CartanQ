@@ -6,7 +6,7 @@ from qiskit.quantum_info import Operator
 
 import cartanq
 import gates_ref
-from cartanq.basics import BGate, CanonicalGate, SQiSWGate
+from cartanq.gates import BGate, CanonicalGate, SQiSWGate
 
 MATRICES = {
     "CNOT": gates_ref.CNOT,
@@ -53,7 +53,7 @@ def test_fractional_gate():
     assert np.allclose(gates_ref.fractional_gate("B", 0.0), np.eye(4))
 
 
-# The Qiskit gates of cartanq.basics
+# The Qiskit gates of cartanq.gates
 PARAMETERS = [(0.5, 0.0, 0.0), (0.5, 0.25, 0.0), (0.43, 0.21, -0.1), (-0.7, 1.3, 0.2)]
 
 
@@ -64,6 +64,15 @@ def test_canonical_gate_takes_weyl_coordinates_in_units_of_half_pi(t):
     assert np.allclose(CanonicalGate(*t), expected, atol=1e-14)
     assert np.allclose(CanonicalGate.from_weyl(*radians), expected, atol=1e-14)
     assert np.allclose(CanonicalGate.from_weyl(*radians).params, t, atol=1e-14)
+    assert np.allclose(CanonicalGate(*t).weyl_coordinates, radians, atol=1e-14)
+
+
+def test_canonical_gate_as_an_array_of_a_given_type():
+    gate = CanonicalGate(0.43, 0.21, -0.1)
+    single = np.asarray(gate, dtype=np.complex64)
+    assert single.dtype == np.complex64
+    assert np.allclose(single, np.asarray(gate), atol=1e-7)
+    assert gate.to_matrix().dtype == complex
 
 
 @pytest.mark.parametrize("t", PARAMETERS)
@@ -84,7 +93,8 @@ def test_controlled_canonical_gate():
 def test_canonical_gate_with_unbound_parameters():
     tx, ty = Parameter("tx"), Parameter("ty")
     gate = CanonicalGate(tx, ty, 0.1)
-    assert not gate.is_xx_rot
+    with pytest.raises(TypeError):
+        _ = gate.schmidt_rank
     circuit = QuantumCircuit(2)
     circuit.append(gate, [0, 1])
     bound = circuit.assign_parameters({tx: 0.4, ty: 0.2})
@@ -92,11 +102,27 @@ def test_canonical_gate_with_unbound_parameters():
         assert np.allclose(Operator(candidate).data, CanonicalGate(0.4, 0.2, 0.1), atol=1e-12)
 
 
-def test_is_xx_rot():
-    assert CanonicalGate(0.3, 0, 0).is_xx_rot
-    assert CanonicalGate(0.3, 1e-9, -1e-9).is_xx_rot
-    assert not CanonicalGate(0.3, 0.1, 0).is_xx_rot
-    assert not CanonicalGate(0.3, 0, 0.1).is_xx_rot
+def schmidt_rank(matrix):
+    """The rank of a two-qubit matrix as a map from the operators on one qubit to those on the other."""
+    return np.linalg.matrix_rank(matrix.reshape(2, 2, 2, 2).transpose(0, 2, 1, 3).reshape(4, 4), tol=1e-9)
+
+
+def test_schmidt_rank():
+    ranks = {
+        (0, 0, 0): 1,
+        (1, 0, 0): 1,  # -i XX
+        (0.3, 0, 0): 2,
+        (0, 0, -0.3): 2,  # a rotation about any one axis
+        (1, 0.5, 0): 2,  # -i XX times a rotation
+        (0.3, 1e-14, -1e-14): 2,
+        (0.3, 0.1, 0): 4,
+        (0.3, 0, 0.1): 4,
+        (0.5, 0.5, 0.5): 4,
+        **dict.fromkeys(PARAMETERS[1:], 4),
+    }
+    for t, rank in ranks.items():
+        gate = CanonicalGate(*t)
+        assert gate.schmidt_rank == rank == schmidt_rank(np.asarray(gate))
 
 
 def test_inverse_of_canonical_gate():

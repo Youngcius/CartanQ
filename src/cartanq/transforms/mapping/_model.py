@@ -18,9 +18,8 @@ from qiskit.quantum_info import Operator
 from qiskit.transpiler import CouplingMap, Target
 from qiskit.transpiler.exceptions import TranspilerError
 
+from ...linalg import I2, mirror_coordinates
 from ...synthesis.cost import SynthesisCost, _target_gates
-from ...utils.linalg import I2
-from ...utils.weyl import mirror_coordinates
 from ..optimize.commuting import _Block, _rotations_commute
 
 

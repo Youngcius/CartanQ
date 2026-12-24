@@ -20,15 +20,15 @@ from qiskit.quantum_info import Operator
 from qiskit.transpiler import InstructionProperties, Target
 
 import cartanq
-from cartanq.basics import BGate, CanonicalGate, SQiSWGate
+from cartanq.gates import BGate, CanonicalGate, SQiSWGate
 from cartanq.synthesis import SynthesisCost
 from cartanq.transforms.mapping import absorb_swaps, map_to_target
 from cartanq.transforms.rebase import rebase_to_canonical
 from cartanq.utils import (
+    chain_coupling_map,
     circuit_cost,
-    gene_chain_coupling_map,
-    gene_hhex_coupling_map,
-    gene_square_coupling_map,
+    hhex_coupling_map,
+    square_coupling_map,
 )
 
 RZZ = [RZZGate(math.pi / 6), RZZGate(math.pi / 4), RZZGate(math.pi / 2)]
@@ -42,9 +42,9 @@ GATE_SETS = {
     "het": ([*RZZ, SQiSWGate(), iSwapGate()], [1 / 3, 1 / 2, 1.0, 0.75, 1.5]),
 }
 TOPOLOGIES = {
-    "chain": gene_chain_coupling_map,
-    "hhex": gene_hhex_coupling_map,
-    "square": gene_square_coupling_map,
+    "chain": chain_coupling_map,
+    "hhex": hhex_coupling_map,
+    "square": square_coupling_map,
 }
 COUPLINGS = {"xx": cartanq.xx_coupling(1.0), "xy": cartanq.xy_coupling(1.0)}
 

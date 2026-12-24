@@ -7,10 +7,10 @@ from qiskit.quantum_info import Operator
 
 import cartanq
 import gates_ref
-from cartanq.basics import BGate, CanonicalGate, SQiSWGate
+from cartanq.gates import BGate, CanonicalGate, SQiSWGate
+from cartanq.linalg import X, Y, Z, random_unitary
 from cartanq.synthesis import SynthesisCost, two_qubit_unitary_to_sqisw_circuit
 from cartanq.utils import circuit_cost, qc2mat, qiskit_to_tket, tket_to_qiskit
-from cartanq.utils.linalg import X, Y, Z, random_unitary
 
 
 def test_first_tensor_factor_is_qubit_0():

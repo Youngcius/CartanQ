@@ -13,16 +13,19 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from ..utils.linalg import (
+from ..linalg import (
     SWAP,
     NormalForm,
+    _as_coordinates,
+    _decompose_near,
+    canonical_decompose,
     canonical_hamiltonian,
     evolution_operator,
     infidelity,
     local_hamiltonian,
     normalize_hamiltonian,
+    weyl_coordinates,
 )
-from ..utils.weyl import _as_coordinates, _decompose_near, canonical_decompose, weyl_coordinates
 from .solver import (
     DEFAULT_MAX_DRIVE_ANGLE,
     PulseParameters,

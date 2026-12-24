@@ -1,6 +1,8 @@
-"""Two-qubit gates as Qiskit gates: the canonical gate, √iSWAP, B, and the evolution of an AshN pulse."""
+"""Two-qubit gates as Qiskit gates: the canonical gate, √iSWAP, B, and the evolution of an AshN pulse.
 
-import sys
+This module imports Qiskit, so ``import cartanq`` does not load it.
+"""
+
 from math import pi
 
 import numpy as np
@@ -8,13 +10,16 @@ from qiskit.circuit import QuantumCircuit, QuantumRegister
 from qiskit.circuit._utils import with_gate_array
 from qiskit.circuit.gate import Gate
 from qiskit.circuit.library import UnitaryGate, XXPlusYYGate
-from qiskit.circuit.parameterexpression import ParameterExpression, ParameterValueType
+from qiskit.circuit.parameterexpression import ParameterValueType
 from qiskit.circuit.singleton import SingletonGate, stdlib_singleton_key
 
-from ..pulse.ashn import AshNPulse
-from ..utils.linalg import SWAP, canonical_unitary
+from .linalg import SWAP, canonical_unitary, canonicalize_coordinates
+from .pulse.ashn import AshNPulse
 
-half_pi = pi / 2
+__all__ = ["AshNGate", "BGate", "CanonicalGate", "SQiSWGate"]
+
+_HALF_PI = pi / 2
+_ATOL = 1e-12  # on Weyl coordinates in radians, as the passes that merge gates have it
 
 
 class CanonicalGate(Gate):
@@ -34,7 +39,8 @@ class CanonicalGate(Gate):
 
     The parameters are Weyl coordinates in units of π/2, so the Weyl chamber is
     0.5 ≥ tx ≥ ty ≥ |tz|. The rest of the package (``canonical_unitary``, ``weyl_coordinates``,
-    the KAK decomposition) uses radians, (x, y, z) = π/2 · (tx, ty, tz); :meth:`from_weyl` converts.
+    the KAK decomposition) uses radians, (x, y, z) = π/2 · (tx, ty, tz); :meth:`from_weyl` and
+    :attr:`weyl_coordinates` convert.
     """
 
     def __init__(
@@ -45,12 +51,29 @@ class CanonicalGate(Gate):
     @classmethod
     def from_weyl(cls, x: float, y: float, z: float, label: str | None = None):
         """The gate ``exp(-i (x XX + y YY + z ZZ))`` from Weyl coordinates in radians."""
-        return cls(x / half_pi, y / half_pi, z / half_pi, label=label)
+        return cls(x / _HALF_PI, y / _HALF_PI, z / _HALF_PI, label=label)
 
     @property
-    def is_xx_rot(self) -> bool:
-        """Whether ty = tz = 0 (to 1e-8); False while either of them is an unbound parameter."""
-        return all(not isinstance(t, ParameterExpression) and abs(t) < 1e-8 for t in self.params[1:])
+    def weyl_coordinates(self) -> np.ndarray:
+        """The coordinates in radians, (x, y, z) = π/2 · (tx, ty, tz), as :meth:`from_weyl` takes them.
+
+        They are those of the gate as it is written, in the Weyl chamber only if the parameters are;
+        :func:`~cartanq.linalg.weyl_coordinates` of the matrix gives those in the chamber. The gate
+        must have no unbound parameters.
+        """
+        return _HALF_PI * np.array([float(t) for t in self.params])
+
+    @property
+    def schmidt_rank(self) -> int:
+        """The operator Schmidt rank: the least number of products ``A ⊗ B`` that add up to the gate.
+
+        It is 1 for a product of single-qubit gates, 2 for a rotation ``exp(-iθ P⊗Q)`` up to
+        single-qubit gates, as CX, CZ and RZZ are, and 4 for every other gate; 3 does not occur.
+        With the coordinates in the Weyl chamber these are x = 0, x > y = 0 and y > 0, to 1e-12 in
+        radians. The gate must have no unbound parameters.
+        """
+        x, y, _ = canonicalize_coordinates(self.weyl_coordinates)
+        return 1 if x <= _ATOL else 2 if y <= _ATOL else 4
 
     def inverse(self, annotated: bool = False):
         return CanonicalGate(-self.params[0], -self.params[1], -self.params[2])
@@ -80,7 +103,7 @@ class CanonicalGate(Gate):
         tx, ty, tz = self.params
         q = QuantumRegister(2, "q")
         # The global phase makes the circuit equal to the matrix, which matters once the gate is controlled.
-        qc = QuantumCircuit(q, name=self.name, global_phase=half_pi * (1 - tx - ty - tz))
+        qc = QuantumCircuit(q, name=self.name, global_phase=_HALF_PI * (1 - tx - ty - tz))
         # rules = [
         #     (RXXGate(tx * pi), [q[0], q[1]], []),
         #     (RYYGate(ty * pi), [q[0], q[1]], []),
@@ -106,7 +129,7 @@ class CanonicalGate(Gate):
         """Return a numpy.array for the canonical gate."""
         if copy is False:
             raise ValueError("unable to avoid copy while creating an array as requested")
-        return canonical_unitary(*(half_pi * float(t) for t in self.params))
+        return np.asarray(canonical_unitary(*self.weyl_coordinates), dtype=dtype)
 
     def __eq__(self, other):
         if isinstance(other, CanonicalGate):
@@ -209,28 +232,15 @@ class AshNGate(Gate):
     ``pulse.b2`` before it and ``pulse.a1`` and ``pulse.a2`` after it make it the target, see
     :func:`~cartanq.transforms.lowering.lower_to_ashn`.
 
-    The first qubit of the gate is qubit 1 of the pulse, the first tensor factor of its matrices. The parameters of
-    the gate are ``tau``, ``omega1``, ``omega2`` and ``delta`` of the pulse, which are in the canonical frame of the
-    coupling; ``pulse.h1`` and ``pulse.h2`` are the drives in the frame of the device. A drawing of a circuit shows
-    ``tau`` and ``delta`` only, OpenQASM has all four.
+    The first qubit of the gate is qubit 1 of the pulse, the first tensor factor of its matrices. The only parameter
+    of the gate is ``tau``, so that a drawing of a circuit shows the duration and nothing else; a call of the gate in
+    OpenQASM has only that too. The drives are on ``pulse``: ``omega1``, ``omega2`` and ``delta`` in the canonical
+    frame of the coupling, ``h1`` and ``h2`` in the frame of the device.
     """
 
     def __init__(self, pulse: AshNPulse, label: str | None = None):
-        super().__init__("ashn", 2, [pulse.tau, pulse.omega1, pulse.omega2, pulse.delta], label=label)
+        super().__init__("ashn", 2, [pulse.tau], label=label)
         self.pulse = pulse
-
-    @property
-    def params(self):
-        """``[tau, omega1, omega2, delta]``; the drawers of Qiskit get ``[tau, delta]``."""
-        # The drawers print every parameter of a gate and have no option to leave some out, so they are told
-        # apart by the module that asks.
-        if sys._getframe(1).f_globals.get("__name__", "").startswith("qiskit.visualization."):
-            return [self._params[0]]
-        return self._params
-
-    @params.setter
-    def params(self, parameters):
-        Gate.params.fset(self, parameters)
 
     def _define(self):
         qc = QuantumCircuit(2, name=self.name)

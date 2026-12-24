@@ -3,16 +3,16 @@
 The circuits are those of ``benchmarks/circuits``: CX and single-qubit gates, not optimized. Every method
 gives its result over two instruction sets, canonical gates and CX gates, each with ``u`` gates:
 
-=========  =====================================================  ===========================
-method     {Can, U}                                               {CX, U}
-=========  =====================================================  ===========================
-input      ``rebase_to_canonical`` alone                          the circuit as it is read
-CartanQ    ``rebase_to_canonical``, then ``merge_commuting``      the same, then ``rebase_to_cx``
-Qiskit     ``rebase_to_canonical`` of the result for {CX, U}      ``transpile`` at level 3
-TKET       ``logical_optimize(synthesize_tk2=True)``              ``logical_optimize``
-=========  =====================================================  ===========================
+=========  =======================================================  ===========================
+method     {Can, U}                                                 {CX, U}
+=========  =======================================================  ===========================
+input      ``rebase_to_canonical`` alone                            the circuit as it is read
+CartanQ    ``rebase_to_canonical``, then ``consolidate_commuting``  the same, then ``rebase_to_cx``
+Qiskit     ``rebase_to_canonical`` of the result for {CX, U}        ``transpile`` at level 3
+TKET       ``logical_optimize(synthesize_tk2=True)``                ``logical_optimize``
+=========  =======================================================  ===========================
 
-``merge_commuting`` merges two gates that are not neighbors only if no qubit has to wait longer for it, in the
+``consolidate_commuting`` merges two gates that are not neighbors only if no qubit has to wait longer for it, in the
 gates of the instruction set: for {CX, U} it is given the number of CX gates that a gate takes.
 
 "TKET + CartanQ" is the row of CartanQ applied to the result of TKET for the same instruction set, instead of the
@@ -54,7 +54,7 @@ from qiskit.quantum_info import Statevector, random_statevector
 from tqdm import tqdm
 
 from cartanq.synthesis import SynthesisCost
-from cartanq.transforms.optimize import logical_optimize, merge_commuting
+from cartanq.transforms.optimize import consolidate_commuting, logical_optimize
 from cartanq.transforms.rebase import rebase_to_canonical, rebase_to_cx
 
 HERE = Path(__file__).parent
@@ -108,7 +108,7 @@ def split_final_swaps(circuit: QuantumCircuit) -> tuple[QuantumCircuit, QuantumC
 def cartanq(circuit: QuantumCircuit) -> dict[str, QuantumCircuit]:
     """The optimization of CartanQ, for each instruction set."""
     rebased = rebase_to_canonical(circuit)
-    return {"can": merge_commuting(rebased), "cx": rebase_to_cx(merge_commuting(rebased, cost=CX_COST))}
+    return {"can": consolidate_commuting(rebased), "cx": rebase_to_cx(consolidate_commuting(rebased, cost=CX_COST))}
 
 
 def optimize(circuit: QuantumCircuit, method: str) -> dict[str, QuantumCircuit]:

@@ -5,7 +5,8 @@ from qiskit.quantum_info import Operator
 
 import cartanq
 import gates_ref
-from cartanq.basics import CanonicalGate
+from cartanq.gates import CanonicalGate
+from cartanq.linalg import random_unitary
 from cartanq.synthesis import (
     SynthesisCost,
     two_qubit_unitary_to_b_circuit,
@@ -17,7 +18,6 @@ from cartanq.synthesis import (
     two_qubit_unitary_to_zzphase_circuit,
 )
 from cartanq.synthesis.su4syn import _layers
-from cartanq.utils.linalg import random_unitary
 from conftest import round_off
 
 Q = np.pi / 4

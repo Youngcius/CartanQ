@@ -12,12 +12,13 @@ from qiskit.transpiler import CouplingMap, PassManager, Target
 from qiskit.transpiler.exceptions import TranspilerError
 
 import cartanq
-from cartanq.basics import AshNGate, CanonicalGate
+from cartanq.gates import AshNGate, CanonicalGate
+from cartanq.linalg import I2, SWAP, X, Y, Z, random_unitary
 from cartanq.pulse import pmw_pulses
 from cartanq.pulse.pmw import _pulses_up_to_rotation
 from cartanq.transforms.lowering import AshNLowering, PMWLowering, _passing, lower_to_ashn
 from cartanq.transforms.mapping import map_to_target
-from cartanq.utils.linalg import I2, SWAP, X, Y, Z, random_unitary
+from conftest import round_off
 
 HALF_PI = math.pi / 2
 XY = cartanq.xy_coupling(1.0)
@@ -80,7 +81,7 @@ def test_ashn_gate_is_the_evolution_of_its_pulse(coupling, rng):
     pulse = cartanq.AshN(coupling).implement(target)
     gate = AshNGate(pulse)
     assert (gate.name, gate.num_qubits) == ("ashn", 2)
-    assert gate.params == [pulse.tau, pulse.omega1, pulse.omega2, pulse.delta]
+    assert gate.params == [pulse.tau]
 
     # The first qubit of the gate is the first tensor factor of the pulse, in either order.
     for qubits in ([0, 1], [1, 0]):
@@ -114,7 +115,7 @@ def test_ashn_gates_are_equal_if_their_pulses_are(rng):
     assert qc.copy().data[0].operation.pulse is gate.pulse
 
 
-def test_drawings_show_tau_and_delta_only():
+def test_drawings_show_tau_only():
     scheme = cartanq.AshN(XY)
     cx = AshNGate(scheme.implement(cartanq.canonical_unitary(math.pi / 4, 0, 0)))
     swap = AshNGate(scheme.implement(SWAP))
@@ -123,17 +124,16 @@ def test_drawings_show_tau_and_delta_only():
     qc.append(swap, [1, 0])
 
     text = str(qc.draw("text"))
-    assert "Ashn(π/2,0)" in text and "Ashn(3π/4,0.76376)" in text
+    assert "Ashn(π/2)" in text and "Ashn(3π/4)" in text
     assert "0.96825" not in text and "1.0541" not in text
     latex = qc.draw("latex_source")
-    assert r"\mathrm{Ashn}\,(\mathrm{\frac{\pi}{2},0})" in latex and "0.9682" not in latex
+    assert r"\mathrm{Ashn}\,(\mathrm{\frac{\pi}{2}})" in latex and "0.9682" not in latex
 
-    # The gates keep their four parameters, and OpenQASM has them.
+    # tau is the only parameter, so OpenQASM calls the gates with it alone.
     for gate in (cx, swap, *(instruction.operation for instruction in qc.data)):
-        pulse = gate.pulse
-        assert gate.params == [pulse.tau, pulse.omega1, pulse.omega2, pulse.delta]
-    assert "(pi/2,0.9682458365518543,0.9682458365518543,0) q[0],q[1];" in qasm2.dumps(qc)
-    assert "(pi/2, 0.9682458365518543, 0.9682458365518543, 0) q[0], q[1];" in qasm3.dumps(qc)
+        assert gate.params == [gate.pulse.tau]
+    assert "(pi/2) q[0],q[1];" in qasm2.dumps(qc)
+    assert "(pi/2) q[0], q[1];" in qasm3.dumps(qc)
 
 
 # --- single-qubit gates as microwave pulses ------------------------------------------------
@@ -514,6 +514,17 @@ def test_pass_keeps_the_pulses_of_a_circuit(rng):
     assert same(once, qc)
     assert dict(once.count_ops()) == {"h": 1, "rz": 1, "ry": 1, "unitary": 20, "ashn": 5}
     assert PassManager([AshNLowering((0.5, 0.5, 0.0))]).run(once) == once
+
+
+def test_gates_equal_up_to_round_off_share_a_pulse(rng):
+    unitary = random_unitary(4, rng)
+    qc = QuantumCircuit(3)
+    for _ in range(4):
+        qc.unitary(round_off(unitary, rng), [0, 1])
+        qc.unitary(round_off(unitary, rng), [2, 1])
+    lowering = AshNLowering(cartanq.AshN(XY))
+    assert same(PassManager([lowering]).run(qc), qc)
+    assert len(lowering._pulses) == 2  # one for each order of the two qubits
 
 
 def test_unbound_parameters_are_refused():

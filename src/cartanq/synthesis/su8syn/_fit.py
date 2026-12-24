@@ -20,9 +20,8 @@ from qiskit.circuit.library import UGate
 from qiskit.quantum_info import Operator
 from qiskit.synthesis import OneQubitEulerDecomposer
 
-from ...basics.gates import CanonicalGate
-from ...utils.linalg import I2, PAULI_PAIRS, PAULIS, canonical_unitary
-from ...utils.weyl import canonical_decompose
+from ...gates import CanonicalGate
+from ...linalg import I2, PAULI_PAIRS, PAULIS, canonical_decompose, canonical_unitary
 from ..su4syn._layers import gate_matrix
 
 _PAULIS = np.array(PAULIS)

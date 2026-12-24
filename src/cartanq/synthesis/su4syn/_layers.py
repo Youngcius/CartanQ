@@ -13,8 +13,7 @@ from qiskit.circuit import Gate
 from qiskit.circuit.library import UGate
 from qiskit.quantum_info import Operator
 
-from ...utils.linalg import I2, PAULIS, SWAP, u_angles
-from ...utils.weyl import KAKDecomposition, _decompose_near
+from ...linalg import I2, PAULIS, SWAP, KAKDecomposition, _decompose_near, u_angles
 
 Layer = tuple[np.ndarray, np.ndarray]
 #: A two-qubit gate and the circuit qubits it acts on.

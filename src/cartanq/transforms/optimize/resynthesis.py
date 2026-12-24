@@ -22,11 +22,11 @@ from qiskit.quantum_info import Operator
 from qiskit.transpiler import CouplingMap, PassManager, TransformationPass, passes
 from qiskit.transpiler.exceptions import TranspilerError
 
-from ...basics.gates import BGate, SQiSWGate
+from ...gates import BGate, SQiSWGate
+from ...linalg import _matrix_key, weyl_coordinates
 from ...synthesis.su8syn import three_qubit_unitary_to_circuit
 from ...synthesis.su8syn._fit import CanonicalModel, gate_model
-from ...utils.circuit import circuit_cost
-from ...utils.weyl import weyl_coordinates
+from ...utils.circuits import circuit_cost
 from ..rebase.isa import (
     BSynthesis,
     CanonicalSynthesis,
@@ -177,7 +177,7 @@ class ResynthesizeBlocks(TransformationPass):
         if most < 1 or len(pairs) < 2:
             return None
         unitary = Operator(block).reverse_qargs().data  # the first tensor factor is qubit 0
-        key = ((unitary.round(12) + 0.0).tobytes(), pairs, most)
+        key = (_matrix_key(unitary), pairs, most)
         if key not in self._synthesized:
             options = {**self.options, "max_gates": most}
             try:
@@ -199,7 +199,7 @@ class ResynthesizeBlocks(TransformationPass):
 
 
 def resynthesize_blocks(
-    qc: QuantumCircuit,
+    circuit: QuantumCircuit,
     gate_set: list[Gate] | None = None,
     costs: list[float] | None = None,
     *,
@@ -258,7 +258,7 @@ def resynthesize_blocks(
     """
     blocks = ResynthesizeBlocks(gate_set, costs, cost=cost, coupling_map=coupling_map, **options)
     return _run_passes(
-        qc,
+        circuit,
         *_consolidation(),
         passes.CollectMultiQBlocks(max_block_size=3),
         blocks,

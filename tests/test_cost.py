@@ -6,7 +6,8 @@ from qiskit.circuit.library import CXGate, CZGate, RZZGate, SwapGate, UnitaryGat
 
 import cartanq
 import gates_ref
-from cartanq.basics import BGate, CanonicalGate, SQiSWGate
+from cartanq.gates import BGate, CanonicalGate, SQiSWGate
+from cartanq.linalg import random_unitary
 from cartanq.synthesis import (
     SynthesisCost,
     two_qubit_unitary_to_b_circuit,
@@ -14,7 +15,6 @@ from cartanq.synthesis import (
     two_qubit_unitary_to_sqisw_circuit,
     two_qubit_unitary_to_zzphase_circuit,
 )
-from cartanq.utils.linalg import random_unitary
 
 Q = np.pi / 4
 RZZ_SET = [RZZGate(np.pi / 6), RZZGate(np.pi / 4), RZZGate(np.pi / 2)]

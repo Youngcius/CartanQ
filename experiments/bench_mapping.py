@@ -30,24 +30,24 @@ from qiskit.circuit.library import CXGate, RZZGate, UGate, iSwapGate
 from qiskit.transpiler import InstructionProperties, Target
 from tqdm import tqdm
 
-from cartanq.basics import CanonicalGate, SQiSWGate
+from cartanq.gates import CanonicalGate, SQiSWGate
 from cartanq.synthesis import SynthesisCost
 from cartanq.transforms.mapping import absorb_swaps, map_to_target
 from cartanq.transforms.optimize import logical_optimize
 from cartanq.transforms.rebase import rebase_to_canonical
 from cartanq.utils import (
+    chain_coupling_map,
     circuit_cost,
-    gene_chain_coupling_map,
-    gene_hhex_coupling_map,
-    gene_square_coupling_map,
+    hhex_coupling_map,
+    square_coupling_map,
 )
 
 HERE = Path(__file__).parent
 CIRCUITS = {path.stem: path for path in sorted((HERE.parent / "benchmarks" / "circuits").glob("*.qasm"))}
 TOPOLOGIES = {
-    "chain": gene_chain_coupling_map,
-    "hhex": gene_hhex_coupling_map,
-    "square": gene_square_coupling_map,
+    "chain": chain_coupling_map,
+    "hhex": hhex_coupling_map,
+    "square": square_coupling_map,
 }
 #: The methods and their names in the tables, the baseline first.
 METHODS = {"sabre": "SABRE", "canopus": "Canopus"}

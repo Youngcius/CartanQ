@@ -11,10 +11,10 @@ routing counts on, see :mod:`cartanq.transforms.mapping`: what routing costs is 
 what merging other gates saves.
 
 A merged gate stands behind the gates that one of the two passed and in front of those that the
-other one passed, so that gates which did not wait for each other may then have to; and over a
-gate set such as {CX} it can take as many gates as the two together, which then follow each other.
-:class:`MergeCommuting` hence merges two gates that are not neighbors only where that delays no
-qubit, unless it is told to merge all it can.
+other one passed, so that gates which did not wait for each other may then have to; and over a gate
+set such as {CX} it can take as many gates as the two together, which then follow each other.
+:class:`ConsolidateCommuting` hence merges two gates that are not neighbors only where that delays
+no qubit, unless it is told to merge all it can.
 
 No gate leaves its pair of qubits, so that a routed circuit stays routed.
 """
@@ -33,11 +33,10 @@ from qiskit.dagcircuit import DAGCircuit, DAGOpNode
 from qiskit.quantum_info import Operator
 from qiskit.transpiler import TransformationPass, passes
 
-from ...utils.linalg import I2, SWAP, X
-from ...utils.weyl import KAKDecomposition, canonical_decompose, weyl_coordinates
+from ...linalg import I2, SWAP, KAKDecomposition, X, canonical_decompose, weyl_coordinates
 from ..rebase.isa import CanonicalSynthesis, _run_passes, _single_qubit_passes
 
-__all__ = ["AbsorbSwaps", "MergeCommuting", "absorb_swaps", "merge_commuting"]
+__all__ = ["AbsorbSwaps", "ConsolidateCommuting", "absorb_swaps", "consolidate_commuting"]
 
 _ATOL = 1e-12
 _SLACK = 1e-9  # relative, on times: sums of the same costs in another order differ by round-off
@@ -303,7 +302,7 @@ def _merge(dag: DAGCircuit, swaps_only: bool, cost: Callable | None = None) -> D
     return result
 
 
-class MergeCommuting(TransformationPass):
+class ConsolidateCommuting(TransformationPass):
     """Merge two-qubit gates on the same pair of qubits, neighbors or not.
 
     Two gates merge if all gates between them commute with one of the two, or the earlier ones
@@ -336,8 +335,8 @@ class MergeCommuting(TransformationPass):
 class AbsorbSwaps(TransformationPass):
     """Merge neighboring two-qubit gates on the same pair, and SWAPs also past commuting gates.
 
-    This is :class:`MergeCommuting` with ``allow_deeper`` and without the merges of two gates that
-    are not neighbors and of which neither is a SWAP; the result has the same form.
+    This is :class:`ConsolidateCommuting` with ``allow_deeper`` and without the merges of two gates
+    that are not neighbors and of which neither is a SWAP; the result has the same form.
     """
 
     def run(self, dag: DAGCircuit) -> DAGCircuit:
@@ -349,13 +348,15 @@ def _merging_passes(merge: TransformationPass) -> list:
     return [merge, CanonicalSynthesis(), *_single_qubit_passes()]
 
 
-def merge_commuting(qc: QuantumCircuit, cost: Callable | None = None, allow_deeper: bool = False) -> QuantumCircuit:
+def consolidate_commuting(
+    circuit: QuantumCircuit, cost: Callable | None = None, allow_deeper: bool = False
+) -> QuantumCircuit:
     """Merge the two-qubit gates of a circuit that are, or can become, neighbors on the same pair.
 
     The result has canonical gates in the Weyl chamber and ``u`` gates, acts on the same pairs of
     qubits and is the same unitary, global phase included. Besides what
     :func:`~cartanq.transforms.rebase.rebase_to_canonical` merges, two gates on the same pair are
-    merged if the gates between them commute with them, see :class:`MergeCommuting`.
+    merged if the gates between them commute with them, see :class:`ConsolidateCommuting`.
 
     Compared with the result of ``rebase_to_canonical``, no qubit is free later, so that the
     circuit has neither more two-qubit gates nor more depth in them. This holds in the time that
@@ -385,19 +386,19 @@ def merge_commuting(qc: QuantumCircuit, cost: Callable | None = None, allow_deep
     >>> from cartanq.synthesis import SynthesisCost
     >>> circuit = QuantumCircuit(3)
     >>> _ = circuit.cx(0, 1), circuit.cz(1, 2), circuit.cx(1, 0)
-    >>> merge_commuting(circuit).num_nonlocal_gates()
+    >>> consolidate_commuting(circuit).num_nonlocal_gates()
     2
     >>> cost = SynthesisCost([CXGate()], [1.0])
-    >>> merge_commuting(circuit, cost).num_nonlocal_gates()
+    >>> consolidate_commuting(circuit, cost).num_nonlocal_gates()
     3
-    >>> merge_commuting(circuit, cost, allow_deeper=True).num_nonlocal_gates()
+    >>> consolidate_commuting(circuit, cost, allow_deeper=True).num_nonlocal_gates()
     2
     """
-    merge = MergeCommuting(cost, allow_deeper)
-    return _run_passes(qc, passes.Unroll3qOrMore(), *_merging_passes(merge))
+    merge = ConsolidateCommuting(cost, allow_deeper)
+    return _run_passes(circuit, passes.Unroll3qOrMore(), *_merging_passes(merge))
 
 
-def absorb_swaps(qc: QuantumCircuit) -> QuantumCircuit:
+def absorb_swaps(circuit: QuantumCircuit) -> QuantumCircuit:
     """Merge the SWAPs of a circuit, e.g. a routed one, into its other two-qubit gates.
 
     The result has canonical gates in the Weyl chamber and ``u`` gates, acts on the same pairs of
@@ -405,4 +406,4 @@ def absorb_swaps(qc: QuantumCircuit) -> QuantumCircuit:
     :func:`~cartanq.transforms.rebase.rebase_to_canonical` merges, a SWAP and another gate on the
     same pair are merged if all gates between them commute with the latter.
     """
-    return _run_passes(qc, passes.Unroll3qOrMore(), *_merging_passes(AbsorbSwaps()))
+    return _run_passes(circuit, passes.Unroll3qOrMore(), *_merging_passes(AbsorbSwaps()))

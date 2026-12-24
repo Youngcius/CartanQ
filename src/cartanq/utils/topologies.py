@@ -15,31 +15,31 @@ if TYPE_CHECKING:
     from qiskit.transpiler import CouplingMap
 
 __all__ = [
-    "gene_all2all_coupling_map",
-    "gene_chain_coupling_map",
-    "gene_hhex_coupling_map",
-    "gene_square_coupling_map",
+    "all2all_coupling_map",
+    "chain_coupling_map",
+    "hhex_coupling_map",
+    "square_coupling_map",
 ]
 
 
-def gene_all2all_coupling_map(size: int) -> CouplingMap:
+def all2all_coupling_map(size: int) -> CouplingMap:
     """Every qubit is coupled to every other one."""
     return _coupling_map_class(size).from_full(size)
 
 
-def gene_chain_coupling_map(size: int) -> CouplingMap:
+def chain_coupling_map(size: int) -> CouplingMap:
     """A line of qubits."""
     return _coupling_map_class(size).from_line(size)
 
 
-def gene_square_coupling_map(size: int) -> CouplingMap:
+def square_coupling_map(size: int) -> CouplingMap:
     """The first ``size`` qubits, row by row, of the squarest grid that has so many."""
     coupling_map_class = _coupling_map_class(size)
     rows = math.isqrt(size)
     return coupling_map_class.from_grid(rows, math.ceil(size / rows)).reduce(range(size))
 
 
-def gene_hhex_coupling_map(size: int) -> CouplingMap:
+def hhex_coupling_map(size: int) -> CouplingMap:
     """The ``size`` qubits closest to a corner of a heavy-hexagon lattice."""
     coupling_map_class = _coupling_map_class(size)
     distance = 3

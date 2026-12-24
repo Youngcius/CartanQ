@@ -17,7 +17,7 @@ from qiskit.transpiler import (
 from qiskit.transpiler.exceptions import TranspilerError
 
 import cartanq
-from cartanq.basics import SQiSWGate
+from cartanq.gates import SQiSWGate
 from cartanq.synthesis import SynthesisCost
 from cartanq.transforms.mapping import (
     CanopusMapping,
@@ -27,7 +27,7 @@ from cartanq.transforms.mapping import (
     map_to_target,
 )
 from cartanq.transforms.rebase import rebase_to_canonical, rebase_to_sqisw
-from cartanq.utils import circuit_cost, gene_square_coupling_map
+from cartanq.utils import circuit_cost, square_coupling_map
 
 CX_COST = SynthesisCost([CXGate()], [1.0])
 METHODS = {"canopus": {"cost": CX_COST}, "sabre": {"method": "sabre"}}
@@ -138,7 +138,7 @@ def test_a_layout_without_swaps_is_found(options):
         assert Operator.from_circuit(result).equiv(Operator(circuit))
 
 
-@pytest.mark.parametrize("device", [gene_square_coupling_map(27), CouplingMap.from_grid(10, 10)])
+@pytest.mark.parametrize("device", [square_coupling_map(27), CouplingMap.from_grid(10, 10)])
 def test_a_layout_without_swaps_is_found_on_large_devices(options, device):
     # the search for it must neither end too early nor go on after it has found one
     circuit = QuantumCircuit(27)
@@ -341,7 +341,7 @@ def test_rejects_what_it_cannot_map():
         CanopusMapping(device)
     with pytest.raises(ValueError, match="without parameters"):
         target = Target(num_qubits=2)
-        target.add_instruction(cartanq.basics.CanonicalGate(*(Parameter(name) for name in "abc")), {(0, 1): None})
+        target.add_instruction(cartanq.gates.CanonicalGate(*(Parameter(name) for name in "abc")), {(0, 1): None})
         CanopusMapping(target)
     with pytest.raises(ValueError, match="positive"):
         CanopusMapping(device, CX_COST, trials=0)

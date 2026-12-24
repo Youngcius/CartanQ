@@ -3,8 +3,7 @@ import pytest
 from scipy.linalg import det
 
 import cartanq
-from cartanq.utils.linalg import SWAP, random_unitary
-from cartanq.utils.weyl import _decompose_near
+from cartanq.linalg import SWAP, _decompose_near, random_unitary
 from conftest import round_off
 
 PI = np.pi

@@ -318,7 +318,7 @@ class CanopusMapping(TransformationPass):
 
 
 def map_to_target(
-    qc: QuantumCircuit,
+    circuit: QuantumCircuit,
     target: Target | CouplingMap,
     *,
     method: str = "canopus",
@@ -399,4 +399,4 @@ def map_to_target(
         absorb = method == "canopus"
     if absorb:
         tasks += _merging_passes(AbsorbSwaps())
-    return PassManager(tasks).run(qc)
+    return PassManager(tasks).run(circuit)

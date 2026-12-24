@@ -8,10 +8,10 @@ from qiskit.synthesis import synth_qft_full
 from qiskit.transpiler import CouplingMap, PassManager
 from qiskit.transpiler.passes import Optimize1qGatesDecomposition
 
-from cartanq.basics import CanonicalGate
+from cartanq.gates import CanonicalGate
 from cartanq.synthesis import SynthesisCost
 from cartanq.transforms.mapping import absorb_swaps
-from cartanq.transforms.optimize import MergeCommuting, MergeLocals, merge_commuting, merge_locals
+from cartanq.transforms.optimize import ConsolidateCommuting, OptimizeLocals, consolidate_commuting, optimize_locals
 from cartanq.transforms.rebase import rebase_to_canonical, rebase_to_cx
 from cartanq.utils import qc2mat
 
@@ -48,7 +48,7 @@ def test_neighbors_merge():
     circuit.cx(0, 1)
     circuit.ry(0.3, 1)
     circuit.append(UnitaryGate(random_unitary(4, seed=2)), [1, 0])
-    result = merge_commuting(circuit)
+    result = consolidate_commuting(circuit)
     assert pairs(result) == [(0, 1)]
     assert error(result, circuit) < 1e-12
 
@@ -63,7 +63,7 @@ def test_a_gate_moves_past_gates_that_commute():
         for gate in gates if later_moves else gates[::-1]:
             gate()
         assert len(pairs(rebase_to_canonical(circuit))) == 4
-        result = merge_commuting(circuit)
+        result = consolidate_commuting(circuit)
         assert sorted(pairs(result)) == [(0, 1), (0, 3), (1, 2)]
         assert error(result, circuit) < 1e-12
 
@@ -75,20 +75,20 @@ def test_two_gates_meet_between_the_gates_that_part_them():
     circuit.rzz(0.5, 1, 2)
     circuit.rxx(0.3, 0, 3)
     circuit.rxx(0.4, 0, 1)
-    result = merge_commuting(circuit, allow_deeper=True)
+    result = consolidate_commuting(circuit, allow_deeper=True)
     assert pairs(result) == [(1, 2), (0, 1), (0, 3)]
     assert error(result, circuit) < 1e-12
-    assert len(pairs(merge_commuting(circuit))) == 4  # the gate on (0, 3) would wait for that on (1, 2)
+    assert len(pairs(consolidate_commuting(circuit))) == 4  # the gate on (0, 3) would wait for that on (1, 2)
 
     circuit = QuantumCircuit(4)
     circuit.rzz(0.7, 0, 1)
     circuit.rxx(0.3, 0, 3)  # the other order: now each stands in the way of the gate next to it
     circuit.rzz(0.5, 1, 2)
     circuit.rxx(0.4, 0, 1)
-    assert len(pairs(merge_commuting(circuit, allow_deeper=True))) == 3  # gates on disjoint qubits have no order
+    assert len(pairs(consolidate_commuting(circuit, allow_deeper=True))) == 3  # gates on disjoint qubits have no order
     circuit.rxx(0.3, 1, 3)
     circuit.rzz(0.7, 0, 1)
-    assert len(pairs(merge_commuting(circuit, allow_deeper=True))) == 5
+    assert len(pairs(consolidate_commuting(circuit, allow_deeper=True))) == 5
 
 
 def test_single_qubit_gates_only_turn_the_axes():
@@ -101,7 +101,7 @@ def test_single_qubit_gates_only_turn_the_axes():
         circuit.append(local.inverse(), [1])
         circuit.ry(0.9, 0)
         circuit.cp(0.2, 0, 1)
-        result = merge_commuting(circuit)
+        result = consolidate_commuting(circuit)
         assert len(pairs(result)) == count, local.name
         assert error(result, circuit) < 1e-12
     circuit = QuantumCircuit(3)  # turned on one side only, the gate still lets the other one pass
@@ -109,7 +109,7 @@ def test_single_qubit_gates_only_turn_the_axes():
     circuit.h(1)
     circuit.cp(0.5, 1, 2)
     circuit.cp(0.2, 0, 1)
-    result = merge_commuting(circuit)
+    result = consolidate_commuting(circuit)
     assert pairs(result) == [(0, 1), (1, 2)]
     assert error(result, circuit) < 1e-12
     circuit = QuantumCircuit(3)  # the Hadamard gates turn Z into X and back
@@ -118,7 +118,7 @@ def test_single_qubit_gates_only_turn_the_axes():
     circuit.cz(2, 1)
     circuit.h(1)
     circuit.cx(0, 1)
-    result = merge_commuting(circuit)
+    result = consolidate_commuting(circuit)
     assert pairs(result) == [(1, 2)]
     assert error(result, circuit) < 1e-12
 
@@ -128,14 +128,14 @@ def test_gates_that_are_not_rotations_stay():
     circuit.rzz(0.7, 0, 1)
     circuit.append(CanonicalGate(0.4, 0.3, 0.0), [1, 2])
     circuit.rzz(0.5, 0, 1)
-    assert len(pairs(merge_commuting(circuit))) == 3
+    assert len(pairs(consolidate_commuting(circuit))) == 3
 
 
 def test_includes_what_absorb_swaps_merges():
     circuit = synth_qft_full(6, do_swaps=False)
     edges = CouplingMap.from_line(6)
     routed = transpile(circuit, coupling_map=edges, basis_gates=["u", "cp", "swap"], seed_transpiler=3)
-    result = merge_commuting(routed, allow_deeper=True)
+    result = consolidate_commuting(routed, allow_deeper=True)
     absorbed, adjacent = absorb_swaps(routed), rebase_to_canonical(routed)
     assert len(pairs(result)) <= len(pairs(absorbed)) < len(pairs(adjacent))
     assert Operator.from_circuit(result).equiv(Operator(circuit))
@@ -165,7 +165,7 @@ def test_random_circuits():
                 circuit.rz(rng.uniform(0, 6), a)
             else:
                 circuit.append(UnitaryGate(random_unitary(4, seed=rng)), [a, b])
-        result = merge_commuting(circuit, allow_deeper=True)
+        result = consolidate_commuting(circuit, allow_deeper=True)
         absorbed = absorb_swaps(circuit)
         assert error(result, circuit) < 1e-11
         assert len(pairs(result)) <= len(pairs(absorbed))
@@ -174,11 +174,11 @@ def test_random_circuits():
         saved += len(pairs(absorbed)) - len(pairs(result))
 
         # By default no qubit waits longer than with only the neighbors merged, in the time of the cost
-        neighbors, careful = rebase_to_canonical(circuit), merge_commuting(circuit)
+        neighbors, careful = rebase_to_canonical(circuit), consolidate_commuting(circuit)
         assert error(careful, circuit) < 1e-11
         assert len(pairs(result)) <= len(pairs(careful)) <= len(pairs(neighbors))
         assert all(a <= b for a, b in zip(free_times(careful), free_times(neighbors), strict=True))
-        over_cx = rebase_to_cx(merge_commuting(circuit, cost=SynthesisCost([CXGate()], [1.0])))
+        over_cx = rebase_to_cx(consolidate_commuting(circuit, cost=SynthesisCost([CXGate()], [1.0])))
         assert len(pairs(over_cx)) <= len(pairs(rebase_to_cx(circuit)))
         assert all(a <= b for a, b in zip(free_times(over_cx), free_times(rebase_to_cx(circuit)), strict=True))
     assert saved > 0
@@ -193,8 +193,8 @@ def test_no_qubit_waits_longer_by_default():
     for qubit in range(5, 0, -1):
         circuit.cx(qubit, qubit - 1)
     circuit.compose(synth_qft_full(6, do_swaps=False), inplace=True)
-    neighbors, result = rebase_to_canonical(circuit), merge_commuting(circuit)
-    deeper = merge_commuting(circuit, allow_deeper=True)
+    neighbors, result = rebase_to_canonical(circuit), consolidate_commuting(circuit)
+    deeper = consolidate_commuting(circuit, allow_deeper=True)
     assert len(pairs(deeper)) < len(pairs(result)) < len(pairs(neighbors))
     assert depth(result) <= depth(neighbors) < depth(deeper)
     assert all(a <= b for a, b in zip(free_times(result), free_times(neighbors), strict=True))
@@ -212,22 +212,22 @@ def test_the_cost_tells_what_makes_a_qubit_wait():
     for qubit in range(5, 0, -1):
         circuit.cx(qubit - 1, qubit)
     cost = SynthesisCost([CXGate()], [1.0])
-    result = merge_commuting(circuit)
+    result = consolidate_commuting(circuit)
     assert len(pairs(result)) < len(pairs(circuit)) and depth(result) <= depth(circuit)
     assert len(pairs(rebase_to_cx(result))) == len(pairs(circuit)) and depth(rebase_to_cx(result)) > depth(circuit)
-    result = rebase_to_cx(merge_commuting(circuit, cost))
+    result = rebase_to_cx(consolidate_commuting(circuit, cost))
     assert len(pairs(result)) <= len(pairs(circuit)) and depth(result) <= depth(circuit)
     assert error(result, circuit) < 1e-12
-    result = rebase_to_cx(merge_commuting(circuit, cost, allow_deeper=True))
+    result = rebase_to_cx(consolidate_commuting(circuit, cost, allow_deeper=True))
     assert depth(result) > depth(circuit)
 
     circuit = QuantumCircuit(3)  # the example of the docstring
     circuit.cx(0, 1)
     circuit.cz(1, 2)
     circuit.cx(1, 0)
-    assert len(pairs(merge_commuting(circuit))) == 2
-    assert len(pairs(merge_commuting(circuit, cost))) == 3
-    assert len(pairs(merge_commuting(circuit, cost, allow_deeper=True))) == 2
+    assert len(pairs(consolidate_commuting(circuit))) == 2
+    assert len(pairs(consolidate_commuting(circuit, cost))) == 3
+    assert len(pairs(consolidate_commuting(circuit, cost, allow_deeper=True))) == 2
 
 
 def test_nothing_moves_past_other_operations():
@@ -239,7 +239,7 @@ def test_nothing_moves_past_other_operations():
     circuit.cp(0.3, 0, 1)
     circuit.ccx(0, 1, 2)
     circuit.cp(0.4, 0, 1)
-    result = PassManager([MergeCommuting()]).run(circuit)
+    result = PassManager([ConsolidateCommuting()]).run(circuit)
     names = [i.operation.name for i in result.data]
     assert names == ["unitary", "barrier", "unitary", "measure", "unitary", "ccx", "unitary"]
 
@@ -248,7 +248,7 @@ def test_rejects_unbound_parameters():
     circuit = QuantumCircuit(2)
     circuit.rzz(Parameter("θ"), 0, 1)
     with pytest.raises(ValueError, match="unbound parameters"):
-        merge_commuting(circuit)
+        consolidate_commuting(circuit)
 
 
 def locals_(circuit):
@@ -279,14 +279,14 @@ def test_rotations_about_the_axis_of_a_gate_pass():
         getattr(circuit, name)(0.7, 0, 1)
         getattr(circuit, local)(-0.3, 0)
         getattr(circuit, local)(-1.1, 1)
-        result = merge_locals(circuit)
+        result = optimize_locals(circuit)
         assert locals_(result) == 0, name
         assert error(result, circuit) < 1e-12
     circuit = QuantumCircuit(2)  # another axis does not
     circuit.rz(0.3, 0)
     circuit.rxx(0.7, 0, 1)
     circuit.rz(-0.3, 0)
-    assert locals_(merge_locals(circuit)) == 2
+    assert locals_(optimize_locals(circuit)) == 2
 
 
 def test_pauli_gates_pass_cx_as_other_pauli_gates():
@@ -298,7 +298,7 @@ def test_pauli_gates_pass_cx_as_other_pauli_gates():
     circuit.z(1)
     circuit.x(0)
     circuit.x(1)
-    result = merge_locals(circuit)
+    result = optimize_locals(circuit)
     assert dict(result.count_ops()) == {"cx": 1}
     assert error(result, circuit) < 1e-12
 
@@ -313,14 +313,14 @@ def test_gates_change_the_qubit_at_swap_and_iswap():
     circuit.rz(0.9, 1)
     circuit.iswap(0, 1)
     circuit.rz(-0.9, 0)
-    result = merge_locals(circuit)
+    result = optimize_locals(circuit)
     assert dict(result.count_ops()) == {"swap": 1, "iswap": 1}
     assert error(result, circuit) < 1e-12
     circuit = QuantumCircuit(2)  # at an iSWAP only rotations about Z
     circuit.rx(0.9, 1)
     circuit.append(iSwapGate(), [0, 1])
     circuit.rx(-0.9, 0)
-    assert locals_(merge_locals(circuit)) == 2
+    assert locals_(optimize_locals(circuit)) == 2
 
 
 def test_only_pauli_pairs_pass_a_generic_gate():
@@ -330,7 +330,7 @@ def test_only_pauli_pairs_pass_a_generic_gate():
         getattr(circuit, pauli)([0, 1])
         circuit.append(gate, [0, 1])
         getattr(circuit, pauli)([0, 1])
-        result = merge_locals(circuit)
+        result = optimize_locals(circuit)
         assert dict(result.count_ops()) == {"can": 1}
         assert error(result, circuit) < 1e-12
     for local in ("x", "h", "s"):
@@ -338,7 +338,7 @@ def test_only_pauli_pairs_pass_a_generic_gate():
         getattr(circuit, local)(0)
         circuit.append(gate, [0, 1])
         getattr(circuit, local)(0)
-        assert locals_(merge_locals(circuit)) == 2, local
+        assert locals_(optimize_locals(circuit)) == 2, local
 
 
 def test_single_qubit_gates_behind_canonical_synthesis():
@@ -349,13 +349,13 @@ def test_single_qubit_gates_behind_canonical_synthesis():
     circuit.cx(0, 1)
     circuit.h(range(4))
     rebased = rebase_to_canonical(circuit)
-    result = merge_locals(rebased)
+    result = optimize_locals(rebased)
     assert (locals_(rebased), locals_(result)) == (10, 6)
     assert two_qubit_gates(result) == two_qubit_gates(rebased)
     assert error(result, circuit) < 1e-12
 
 
-def test_merge_locals_on_random_circuits():
+def test_optimize_locals_on_random_circuits():
     rng = np.random.default_rng(5)
     saved = 0
     for _ in range(60):
@@ -384,9 +384,9 @@ def test_merge_locals_on_random_circuits():
                 getattr(circuit, str(rng.choice(["x", "z", "s", "t"])))(a)
             else:
                 circuit.append(UnitaryGate(random_unitary(4, seed=rng)), [a, b])
-        for base in (circuit, rebase_to_canonical(circuit), merge_commuting(circuit)):
+        for base in (circuit, rebase_to_canonical(circuit), consolidate_commuting(circuit)):
             merged = PassManager([Optimize1qGatesDecomposition(basis=["u"])]).run(base)
-            result = merge_locals(base)
+            result = optimize_locals(base)
             assert error(result, circuit) < 1e-11
             assert two_qubit_gates(result) == two_qubit_gates(base)
             assert locals_(result) <= locals_(merged)
@@ -407,7 +407,7 @@ def test_single_qubit_gates_do_not_pass_other_operations():
     circuit.rx(0.5, 1)
     circuit.ccx(0, 1, 2)
     circuit.rx(-0.5, 1)
-    result = PassManager([MergeLocals()]).run(circuit)
+    result = PassManager([OptimizeLocals()]).run(circuit)
     on_first = [i for i in result.data if result.qubits[0] in i.qubits]
     names = [i.operation.name for i in on_first]
     assert names == ["unitary", "barrier", "rxx", "rx", "rxx", "unitary", "measure", "ccx"]

@@ -16,7 +16,7 @@ from qiskit import QuantumCircuit
 from qiskit.circuit import Gate
 from qiskit.circuit.library import CXGate, CZGate, HGate, RXGate, RYGate, RZGate
 
-from ...utils.weyl import canonical_decompose
+from ...linalg import canonical_decompose
 from ._layers import Layer, dress, layered_circuit, merge_local
 
 __all__ = ["two_qubit_unitary_to_cx_circuit", "two_qubit_unitary_to_cz_circuit"]

@@ -7,7 +7,7 @@ from qiskit import QuantumCircuit
 from qiskit.circuit.library import RZZGate
 from qiskit.synthesis import XXDecomposer
 
-from ...utils.weyl import _check_unitary
+from ...linalg import _check_unitary
 from ._layers import layered_circuit, refine, split_circuit
 
 __all__ = ["two_qubit_unitary_to_zzphase_circuit"]

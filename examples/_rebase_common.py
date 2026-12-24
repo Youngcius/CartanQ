@@ -14,6 +14,7 @@ from prettytable import PrettyTable
 from qiskit import QuantumCircuit
 
 import cartanq
+from cartanq.linalg import equal_up_to_global_phase
 from cartanq.transforms.optimize import logical_optimize
 from cartanq.transforms.rebase import (
     rebase_to_b,
@@ -21,7 +22,7 @@ from cartanq.transforms.rebase import (
     rebase_to_sqisw,
     rebase_to_zzphase,
 )
-from cartanq.utils import circuit_cost, equal_up_to_global_phase, qc2mat
+from cartanq.utils import circuit_cost, qc2mat
 
 REBASES = {
     "Canonical": rebase_to_canonical,

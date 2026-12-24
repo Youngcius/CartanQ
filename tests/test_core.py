@@ -9,8 +9,8 @@ from scipy.linalg import det
 import cartanq
 import cartanq.pulse.ashn
 import gates_ref
+from cartanq.linalg import I2, SWAP, X, Z, local_hamiltonian, random_unitary
 from cartanq.pulse import Subscheme
-from cartanq.utils.linalg import I2, SWAP, X, Z, local_hamiltonian, random_unitary
 from test_gates import MATRICES
 
 PI = np.pi
@@ -18,7 +18,7 @@ PI = np.pi
 
 def random_coupling(rng) -> np.ndarray:
     """A generic two-qubit Hamiltonian: two-body, single-qubit and identity terms."""
-    return cartanq.utils.random_hermitian(4, rng) * rng.uniform(0.2, 3.0)
+    return cartanq.linalg.random_hermitian(4, rng) * rng.uniform(0.2, 3.0)
 
 
 def assert_valid(pulse: cartanq.AshNPulse, atol: float = 1e-9) -> None:
@@ -163,7 +163,7 @@ def test_pulse_is_independent_of_the_local_frame_of_the_coupling(rng):
     for _ in range(5):
         frame = np.kron(random_unitary(2, rng), random_unitary(2, rng))
         coupling = frame @ base @ frame.conj().T + local_hamiltonian(
-            cartanq.utils.random_hermitian(2, rng), cartanq.utils.random_hermitian(2, rng)
+            cartanq.linalg.random_hermitian(2, rng), cartanq.linalg.random_hermitian(2, rng)
         )
         pulse = cartanq.AshN(coupling).implement(gates_ref.QFT2)
         assert_valid(pulse)
@@ -197,7 +197,7 @@ def test_no_shorter_pulse_exists_within_the_ansatz(rng):
     def distance(parameters, tau):
         o1, o2, d = parameters
         h = coupling + local_hamiltonian((o1 + o2) * X + d * Z, (o1 - o2) * X + d * Z)
-        realized = cartanq.weyl_coordinates(cartanq.utils.evolution_operator(h, tau))
+        realized = cartanq.weyl_coordinates(cartanq.linalg.evolution_operator(h, tau))
         return np.abs(realized - np.array(pulse.coordinates)).max()
 
     exact = [pulse.omega1, pulse.omega2, pulse.delta]

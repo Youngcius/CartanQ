@@ -11,7 +11,7 @@ from qiskit.dagcircuit import DAGCircuit
 from qiskit.quantum_info import Operator
 from qiskit.transpiler import TransformationPass, passes
 
-from ...basics.gates import CanonicalGate
+from ...gates import CanonicalGate
 from .isa import _run_passes
 
 __all__ = ["CliffordSynthesis", "synthesize_clifford_circuit"]
@@ -102,12 +102,12 @@ class CliffordSynthesis(TransformationPass):
         )
 
 
-def synthesize_clifford_circuit(qc: QuantumCircuit, isa: str = "cx") -> QuantumCircuit:
+def synthesize_clifford_circuit(circuit: QuantumCircuit, isa: str = "cx") -> QuantumCircuit:
     """Rewrite a Clifford circuit of canonical and ``u`` gates with named Clifford gates.
 
     Parameters
     ----------
-    qc:
+    circuit:
         A circuit whose canonical gates are Can(0.5, 0, 0), Can(0.5, 0.5, 0) or Can(0.5, 0.5, 0.5)
         and whose single-qubit gates are all Clifford, such as the output of
         :func:`~cartanq.transforms.rebase.rebase_to_canonical` for a Clifford circuit, or of
@@ -116,4 +116,4 @@ def synthesize_clifford_circuit(qc: QuantumCircuit, isa: str = "cx") -> QuantumC
         ``"cx"`` for CX only, or ``"stab"`` to use both CX and iSWAP. The single-qubit gates are
         ``sx``, ``s``, ``sdg`` and ``z``.
     """
-    return _run_passes(qc, CliffordSynthesis(isa))
+    return _run_passes(circuit, CliffordSynthesis(isa))

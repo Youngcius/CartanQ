@@ -5,9 +5,9 @@ import pytest
 
 import cartanq
 import gates_ref
+from cartanq.linalg import I2, XX, YY, X, Z, random_unitary
 from cartanq.pulse import Subscheme
 from cartanq.pulse.solver import _ea_amplitudes
-from cartanq.utils.linalg import I2, XX, YY, X, Z, random_unitary
 from conftest import COUPLINGS, weyl_lattice
 
 PI = np.pi
@@ -144,7 +144,7 @@ def test_ea_parametrization_gives_the_spectrum_and_the_trace(rng):
         expected = [eta - 2 * (alpha + beta), 2 * alpha - eta, 2 - eta + 2 * beta, -(2 - eta)]
         assert np.allclose(np.linalg.eigvalsh(h), np.sort(expected), atol=1e-12)
         # The singlet is an eigenvector of H with energy -(2 - eta), and YY = -1 on it.
-        trace = np.trace(cartanq.utils.evolution_operator(h, t) @ YY) + np.exp(1j * (2 - eta) * t)
+        trace = np.trace(cartanq.linalg.evolution_operator(h, t) @ YY) + np.exp(1j * (2 - eta) * t)
         assert cartanq.pulse.ea_lhs(alpha, beta, eta, t) == pytest.approx(trace, abs=1e-12)
 
 
@@ -296,7 +296,7 @@ def test_pulses_for_random_couplings_and_targets(rng):
         pulse = cartanq.pulse.solve_pulse(coordinates, coefficients)
         seen.add(pulse.subscheme)
         assert pulse.coordinate_error() < 1e-11
-        assert cartanq.utils.infidelity(pulse.unitary(), pulse.unitary()) < 1e-14
+        assert cartanq.linalg.infidelity(pulse.unitary(), pulse.unitary()) < 1e-14
     assert seen == set(Subscheme)
 
 
@@ -450,7 +450,7 @@ def test_pulse_parameters_expose_consistent_hamiltonians():
     assert np.allclose(h2, (pulse.omega1 - pulse.omega2) * X + pulse.delta * Z)
     total = cartanq.canonical_hamiltonian(1.0, 0.6, 0.25) + np.kron(h1, I2) + np.kron(I2, h2)
     assert np.allclose(pulse.hamiltonian(), total)
-    assert np.allclose(pulse.unitary(), cartanq.utils.evolution_operator(total, pulse.tau))
+    assert np.allclose(pulse.unitary(), cartanq.linalg.evolution_operator(total, pulse.tau))
     a1, a2 = pulse.rabi_amplitudes
     assert -a1 / 2 == pytest.approx(pulse.omega1 + pulse.omega2)
     assert -a2 / 2 == pytest.approx(pulse.omega1 - pulse.omega2)

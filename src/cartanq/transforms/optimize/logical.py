@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING, TypeVar
 
 from qiskit import QuantumCircuit
 
-from ...utils.circuit import qiskit_to_tket, tket_to_qiskit
+from ...utils.circuits import qiskit_to_tket, tket_to_qiskit
 
 if TYPE_CHECKING:
     import pytket
